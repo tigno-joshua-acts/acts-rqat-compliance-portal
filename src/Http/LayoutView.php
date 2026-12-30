@@ -62,8 +62,8 @@ final class LayoutView
         }
 
         $shellBody = $session !== null
-            ? '<div class="app-shell">' . $sidebar . '<main class="main-panel container-fluid py-3">' . $bodyHtml . '</main></div>'
-            : '<main class="container py-4">' . $bodyHtml . '</main>';
+            ? '<div class="app-shell">' . $sidebar . '<main id="main-content" class="main-panel container-fluid py-3">' . $bodyHtml . '</main></div>'
+            : '<main id="main-content" class="container py-4">' . $bodyHtml . '</main>';
 
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -72,6 +72,7 @@ final class LayoutView
             . '<link rel="stylesheet" href="/assets/bootstrap.min.css">'
             . '<link rel="stylesheet" href="/assets/app.css">'
             . '</head><body>'
+            . '<a class="visually-hidden-focusable" href="#main-content">Skip to main content</a>'
             . '<header class="topbar"><div class="brand-lockup">'
             . '<img src="/assets/acts-seal.png" alt="Asian Christian Technological School and Colleges, Inc. Official Seal" class="brand-seal" width="44" height="44">'
             . '<div><div class="topbar-brand">Asian Christian Technological School and Colleges, Inc.</div>'

@@ -34,9 +34,9 @@ final class AuthController
             . '<label for="password">Password</label>'
             . '<input id="password" name="password" type="password" required autocomplete="current-password">'
             . '<label for="totp_code">6-Digit Authenticator Code</label>'
-            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code">'
+            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autocomplete="one-time-code">'
             . '<button class="btn" type="submit">Sign In</button> '
-            . '<a href="/recover" class="muted">Recover password</a>'
+            . '<a href="/recover" class="link-primary">Recover password</a>'
             . '</form></div>';
         return LayoutView::render('Sign In', $html, null);
     }
