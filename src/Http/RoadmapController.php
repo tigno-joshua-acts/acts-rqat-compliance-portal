@@ -50,7 +50,18 @@ final class RoadmapController
                 . '</ul>';
         }
 
+        $emptyHint = $applicationId <= 0
+            ? '<div class="alert alert-warn">No program case found yet. <a href="/applications">Create a Program Application first</a>.</div>'
+            : '';
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Multi-Year GP-to-GR Roadmap',
+                'Track Pre-Issuance notarized contracts, annual permit renewal milestones, Year 3/4 Government Recognition thresholds, and CQI loops.',
+                'Back to Home Guide',
+                '/'
+            )
+            . LayoutView::caseStepBar($applicationId, 7)
+            . $emptyHint
             . '<div class="card"><h1>GP-to-GR Longitudinal Roadmap</h1>'
             . '<form method="get" action="/roadmap" class="inline-form">'
             . '<label for="rm_app_id">Application</label>'

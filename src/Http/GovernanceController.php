@@ -40,17 +40,39 @@ final class GovernanceController
             }
         }
 
-        $blockerBadge = $readiness['ready']
-            ? '<span class="badge badge-ok">0 Statutory Blockers</span>'
-            : '<span class="badge badge-err">' . count($readiness['blockers']) . ' Statutory Blockers</span>';
+        $firstAppId = $apps !== [] ? (int) $apps[0]['application_id'] : 0;
+        $q = $firstAppId > 0 ? '?application_id=' . $firstAppId : '';
 
-        $body = '<div class="card"><h1>Institutional Readiness Overview</h1>'
+        $blockerBadge = $readiness['ready']
+            ? '<span class="badge badge-ok">Ready (0 Blockers)</span>'
+            : '<span class="badge badge-err">Action Needed (' . count($readiness['blockers']) . ' Blockers)</span>';
+
+        $guide = LayoutView::screenGuide(
+            'Compliance Journey Home',
+            'Follow Steps 1 to 7 below in order, or click any step for your assigned committee task.',
+            $readiness['ready'] ? ($firstAppId > 0 ? 'Continue to Step 3: CHED Checklist' : 'Start Step 2: Add a Program') : 'Start Step 1: School Permits',
+            $readiness['ready'] ? ($firstAppId > 0 ? '/instrument' . $q : '/applications') : '/institution'
+        );
+
+        $stepsHtml = '<div class="card"><h2>Step-by-Step Case Guide</h2>'
+            . '<div class="step-row"><div><strong>Step 1: Verify School Permits &amp; President Signatory</strong><br><span class="muted">Confirm SEC registration, lease/title, occupancy permit, and authorized signatory.</span></div><div>' . $blockerBadge . ' <a class="btn btn-sm" href="/institution">Open Step 1</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 2: Register Program Applications &amp; CHED Fees</strong><br><span class="muted">Add or review BSCS, BSEMC, and BSIS programs and Official Receipts.</span></div><div><span class="badge badge-neutral">' . count($apps) . ' Program(s)</span> <a class="btn btn-sm" href="/applications">Open Step 2</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 3: Complete CHED Evaluation Checklist (Part I &amp; II)</strong><br><span class="muted">Link Google Drive evidence and mark each CHED requirement as Complied or Needs Fix.</span></div><div><a class="btn btn-sm" href="/instrument' . LayoutView::e($q) . '">Open Step 3</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 4: Check Faculty, Curriculum &amp; Library Numbers</strong><br><span class="muted">Verify Dean/Chair qualifications, faculty ratios, 24u/30h loads, and CMO 22 library counts.</span></div><div><a class="btn btn-sm" href="/calculators' . LayoutView::e($q) . '">Open Step 4</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 5: Generate &amp; Audit Controlled Files</strong><br><span class="muted">Create official ACTS letterhead/manual files, run hygiene checks, and lock final PDFs.</span></div><div><a class="btn btn-sm" href="/vault">Open Step 5</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 6: Run 5-Gate Committee Approvals &amp; BOT Batch</strong><br><span class="muted">Route documents for independent review without self-review conflicts.</span></div><div><a class="btn btn-sm" href="/workflow' . LayoutView::e($q) . '">Open Step 6</a></div></div>'
+            . '<div class="step-row"><div><strong>Step 7: Fix CHED Findings &amp; Export Resubmission Packet</strong><br><span class="muted">Track per-person checklists, run Mock Walkthrough, and sign Gate C before export.</span></div><div><a class="btn btn-sm" href="/capa' . LayoutView::e($q) . '">Open Step 7</a></div></div>'
+            . '</div>';
+
+        $body = $guide . LayoutView::caseStepBar($firstAppId, 1)
+            . '<div class="card"><h1>Institutional Readiness Overview</h1>'
             . '<div class="grid-3">'
             . '<div class="card"><h3>Statutory Permits</h3><p>' . $blockerBadge . '</p><a href="/institution">Manage Permits &amp; Signatory</a></div>'
             . '<div class="card"><h3>Committee Roster</h3><p><strong>' . $activeCount . '</strong> Active Officers</p><a href="/roster">View Roster &amp; Accounts</a></div>'
             . '<div class="card"><h3>Program Applications</h3><p><strong>' . count($apps) . '</strong> Applications (' . $holdCount . ' Payment Holds)</p><a href="/applications">Manage Applications &amp; Fees</a></div>'
-            . '</div></div>';
-        return LayoutView::render('Overview', $body, $session);
+            . '</div></div>'
+            . $stepsHtml;
+        return LayoutView::render('Home Guide', $body, $session);
     }
 
     /**
@@ -83,7 +105,15 @@ final class GovernanceController
                 . '<td>' . $badge . '</td></tr>';
         }
 
-        $body = $bannerHtml . $readinessHtml
+        $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 1 — School Permits &amp; President Signatory',
+                'Confirm your SEC registration, campus lease/title, LGU Certificate of Occupancy, and authorized signatory before filing.',
+                'Next Step: Programs &amp; Fees',
+                '/applications'
+            )
+            . LayoutView::caseStepBar(0, 1)
+            . $readinessHtml
             . '<div class="card"><h1>Statutory Profile &amp; Authorized President Signatory</h1>'
             . '<form method="post" action="/institution/profile">'
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
@@ -195,7 +225,15 @@ final class GovernanceController
                 . '<td>' . $holdBadge . '</td></tr>';
         }
 
+        $firstAppId = $apps !== [] ? (int) $apps[0]['application_id'] : 0;
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 2 — Program Applications &amp; CHED Fees',
+                'Review your BSCS, BSEMC, and BSIS program applications, delivery modality, and Official Receipt payment status.',
+                'Next Step: CHED Checklist',
+                '/instrument' . ($firstAppId > 0 ? '?application_id=' . $firstAppId : '')
+            )
+            . LayoutView::caseStepBar($firstAppId, 2)
             . '<div class="card"><h1>Program Applications, Modality Guardrails &amp; CHED Fees</h1>'
             . '<table><thead><tr><th>Program</th><th>Stage</th><th>Modality</th><th>Part I Inheritance</th><th>Gate 4 Fee Status</th></tr></thead><tbody>' . $rowsHtml . '</tbody></table></div>'
             . '<div class="card"><h2>Create Program Application</h2>'

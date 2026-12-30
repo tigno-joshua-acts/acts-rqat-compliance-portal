@@ -79,7 +79,18 @@ final class WorkflowController
             }
         }
 
+        $emptyHint = $applicationId <= 0
+            ? '<div class="alert alert-warn">No program case found yet. <a href="/applications">Create a Program Application first</a>.</div>'
+            : '';
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 6 — 5-Gate Committee Approvals',
+                'Create review deliverables, route them through independent committee reviewers (no self-review), and batch items for Board ratification.',
+                'Next Step: Fix CHED Findings (CAPA)',
+                '/capa' . ($applicationId > 0 ? '?application_id=' . $applicationId : '')
+            )
+            . LayoutView::caseStepBar($applicationId, 6)
+            . $emptyHint
             . '<div class="card"><h1>5-Gate Committee Workflow &amp; Expiry Watch</h1>'
             . '<form method="get" action="/workflow" class="inline-form">'
             . '<label for="wf_app_id">Application</label>'

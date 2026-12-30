@@ -82,7 +82,18 @@ final class CurriculumController
             $obeHtml = '<p>6-Deliverable OBE/ISA &amp; IPR Manual: ' . ($obeIpr['passed'] ? '<span class="badge badge-ok">READY</span>' : '<span class="badge badge-warn">PENDING (' . count($obeIpr['deficiencies']) . ')</span>') . '</p>';
         }
 
+        $emptyHint = $applicationId <= 0
+            ? '<div class="alert alert-warn">No program case found yet. <a href="/applications">Create a Program Application first</a>.</div>'
+            : '';
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Curriculum, Schedules &amp; Syllabi',
+                'Add prospectus courses, check room/section capacity conflicts, and verify 4-year OBTL syllabi and OBE/IPR deliverables.',
+                'Next Step: Check Faculty &amp; Library Numbers',
+                '/calculators' . ($applicationId > 0 ? '?application_id=' . $applicationId : '')
+            )
+            . LayoutView::caseStepBar($applicationId, 4)
+            . $emptyHint
             . '<div class="card"><h1>Curriculum &amp; OBE Workspace</h1>'
             . '<form method="get" action="/curriculum" class="inline-form">'
             . '<label for="app_id">Application</label>'

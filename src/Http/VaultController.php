@@ -70,6 +70,13 @@ final class VaultController
         }
 
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 5 — Controlled Files &amp; Hygiene Check',
+                'Register official documents, generate clean ACTS .docx templates, run zero-leak hygiene scans, and lock final read-only PDFs.',
+                'Next Step: Committee Approvals',
+                '/workflow'
+            )
+            . LayoutView::caseStepBar(0, 5)
             . '<div class="card"><h1>3-Class Artifact Vault &amp; Hygiene Gate (LST-001..LST-003)</h1>'
             . '<table><thead><tr><th>List</th><th>Document Code &amp; Class</th><th>Title &amp; Retention</th><th>Revisions</th></tr></thead>'
             . '<tbody>' . $artRows . '</tbody></table></div>'

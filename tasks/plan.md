@@ -1,36 +1,38 @@
-# Implementation Plan: `epic-10-existing-findings-seeder` (`RQAT-48`)
+# Implementation Plan: `epic-11-guided-ux` (`RQAT-49`)
 
-- **Spec:** [SPEC-epic-10-existing-findings-seeder.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-10-existing-findings-seeder.md)
-- **Jira:** `RQAT-48` (Stories 10.1–10.4 / `RQAT-50`–`RQAT-53`)
-- **Goal:** Pre-populate `BSCS` (Lead), `BSEMC` (Sibling), and `BSIS` (Sibling) applications, real CHED-NCR December 10, 2026 evaluation records & findings, and `ACTS-2026-LTR-001`..`012` PIC checklists idempotently via `scripts/seed.php`.
+- **Spec:** [SPEC-epic-11-guided-ux.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-11-guided-ux.md)
+- **Jira:** `RQAT-49` (Stories 11.1–11.4 / `RQAT-54`–`RQAT-57`)
+- **Goal:** Deliver a **Case-Management Guided UX** in plain English where each Program Application (`BSCS`, `BSEMC`, `BSIS`) is tracked as an Active Case across a shared Step Bar (`1. School Permits -> 2. Programs -> 3. CHED Checklist -> 4. Numbers Check -> 5. Files -> 6. Approvals -> 7. Fix CHED Findings`), with a 6-step Overview (`/`), `Screen Guide` banners, plain-English dropdowns/placeholders, and actionable empty states.
 
 ---
 
 ## Architecture & Dependency Order
 
 ```
-scripts/fixtures/existing_rqat_seed.json (audited BSCS/BSEMC/BSIS baseline)
+App\Http\LayoutView
+  ├── Plain-English Top Navigation (keeping all existing URLs)
+  ├── caseStepBar(int $activeAppId, int $currentStep)  [Case-Management wizard bar]
+  └── screenGuide(string $whatItDoes, string $nextLabel, string $nextUrl)
         │
         ▼
-App\Domain\ExistingFindingsSeeder::seedFromJson(PDO $pdo, string $fixturePath)
-  ├── Upsert BSCS (Lead) + BSEMC & BSIS (Siblings) in applications
-  ├── Seed baseline Part I/II instrument_responses (Drive URLs + status)
-  ├── Insert rqat_evaluations (CHED-NCR-2026-IP-BSCS/BSEMC/BSIS, 2026-12-10)
-  └── Insert capa_findings mapped to PIC-01..PIC-12 -> officers.officer_id
+Controllers (Governance, RosterAdmin, Instrument, Curriculum, Calculator, Vault, Workflow, Capa, Roadmap)
+  ├── GovernanceController::showOverview() -> 6-Step Case Journey + Active Case Picker
+  ├── Plain-English <option> labels & concrete <input placeholder="..."> examples
+  └── Actionable empty-state prompts when no application/evaluation is selected
         │
         ▼
-scripts/seed.php (--env=dev / --env=test) + ExistingFindingsSeederTest
+public/assets/app.css + tests/Integration/GuidedUxTest.php
 ```
 
 ---
 
 ## Key Design Decisions & Mitigations
 
-1. **Zero Schema Changes:** Reuses `applications`, `instrument_responses`, `rqat_evaluations`, `capa_findings`, and `pic_deliverable_mappings` from Epics 1, 2, and 7.
-2. **Non-Destructive Idempotency:** Uses `SELECT` / `INSERT IGNORE` on natural keys (`program_code + stage`, `evaluation_id + finding_code`, `application_id + section_code`) so existing user progress is never overwritten on repeat runs.
-3. **Real Grounded Extraction:** Extracts actual `Not Complied` / `Complied` remarks, Part I/II citations, and Google Drive links from `Evaluation-Tool_BSCS.docx.pdf`, `Evaluation-Tool_BSEMC.docx.pdf`, and `Evaluation-Tool_BSIS.docx.pdf`.
+1. **Case-Management Wizard Bar (Non-Blocking Parallel Work):** Instead of locking tabs behind a strict linear wizard (which would block the 12 parallel PICs), `LayoutView::caseStepBar()` carries `?application_id=<id>` across all steps so a user can walk through Steps 1–7 sequentially like a wizard *or* jump directly to their assigned PIC area on the active program case.
+2. **Zero Breaking Changes:** All existing URLs and POST enum `value="..."` strings remain untouched so all 34 existing tests stay green.
 
 ---
 
 ## Checkpoints
-1. **Slice 1 (`ExistingFindingsSeederTest` + `seed.php`):** Fixture + `ExistingFindingsSeeder` + `seed.php` integration pass RED -> GREEN tests, idempotent repeat run, `check-fast.ps1` (`finding_count: 0`), `seed.php --env=dev`, and full `tests/run.php`.
+1. **Slice 1 (`LayoutView` + `app.css` + `GovernanceController` Overview + `GuidedUxTest`):** Case Step Bar, `screenGuide()`, 6-step `/` Overview, and plain-English nav pass RED -> GREEN.
+2. **Slice 2 (All Workspace Controllers + Final Regression):** Plain-English labels, placeholders, `Screen Guide` banners, and empty states across all controllers; `check-fast.ps1` (`finding_count: 0`) and full `tests/run.php` pass.

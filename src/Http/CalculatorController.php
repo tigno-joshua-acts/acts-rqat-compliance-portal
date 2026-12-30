@@ -59,7 +59,18 @@ final class CalculatorController
                 . '</ul>';
         }
 
+        $emptyHint = $applicationId <= 0
+            ? '<div class="alert alert-warn">No program case found yet. <a href="/applications">Create a Program Application first</a>.</div>'
+            : '';
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 4 — Faculty, Load &amp; Library Numbers',
+                'Enter Dean/Chair experience, faculty loads (max 24u/30h), workstation counts, and CMO 22 library titles to check CHED thresholds.',
+                'Next Step: Upload &amp; Audit Files',
+                '/vault'
+            )
+            . LayoutView::caseStepBar($applicationId, 4)
+            . $emptyHint
             . '<div class="card"><h1>Quantitative Calculators</h1>'
             . '<form method="get" action="/calculators" class="inline-form">'
             . '<label for="calc_app_id">Application</label>'

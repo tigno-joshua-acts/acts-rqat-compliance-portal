@@ -64,7 +64,7 @@ final class InstrumentController
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="application_id" value="' . $selectedId . '">'
                 . '<input type="hidden" name="blocker_code" value="' . LayoutView::e((string) $b['blocker_code']) . '">'
-                . '<select name="status"><option value="UNVERIFIED">UNVERIFIED</option><option value="CLEARED">CLEARED</option><option value="BLOCKED">BLOCKED</option></select>'
+                . '<select name="status"><option value="UNVERIFIED">Not Checked Yet (UNVERIFIED)</option><option value="CLEARED">Verified &amp; Ready (CLEARED)</option><option value="BLOCKED">Blocked / Missing (BLOCKED)</option></select>'
                 . '<input type="url" name="evidence_ref" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($b['evidence_ref'] ?? '')) . '">'
                 . '<button type="submit" class="btn btn-sm">Save</button></form></td></tr>';
         }
@@ -84,8 +84,8 @@ final class InstrumentController
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="application_id" value="' . $selectedId . '">'
                 . '<input type="hidden" name="section_code" value="' . LayoutView::e((string) $r['section_code']) . '">'
-                . '<select name="status"><option value="PENDING">PENDING</option><option value="COMPLIED">COMPLIED</option><option value="NOT_COMPLIED">NOT_COMPLIED</option></select>'
-                . '<select name="severity"><option value="NONE">NONE</option><option value="CMO_DEFICIENCY">CMO_DEFICIENCY</option><option value="QA_ADVISORY">QA_ADVISORY</option></select>'
+                . '<select name="status"><option value="PENDING">Not Checked (PENDING)</option><option value="COMPLIED">Complied / Ready (COMPLIED)</option><option value="NOT_COMPLIED">Needs Fix (NOT_COMPLIED)</option></select>'
+                . '<select name="severity"><option value="NONE">No Issue (NONE)</option><option value="CMO_DEFICIENCY">Required CHED Fix (CMO_DEFICIENCY)</option><option value="QA_ADVISORY">Optional QA Note (QA_ADVISORY)</option></select>'
                 . '<input type="url" name="drive_url" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($r['drive_url'] ?? '')) . '">'
                 . '<input type="text" name="evidence_notes" placeholder="Notes" value="' . LayoutView::e((string) ($r['evidence_notes'] ?? '')) . '">'
                 . '<button type="submit" class="btn btn-sm">Update</button></form></td></tr>';
@@ -107,6 +107,13 @@ final class InstrumentController
         }
 
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Step 3 — CHED Evaluation Checklist',
+                'Check off each Part I and Part II requirement, paste your Google Drive folder or file link, and mark whether it is Complied or Needs Fix.',
+                'Next Step: Check Numbers',
+                '/calculators?application_id=' . $selectedId
+            )
+            . LayoutView::caseStepBar($selectedId, 3)
             . '<div class="card"><h1>CHED Evaluation Instrument (Part I &amp; Part II)</h1>'
             . '<p>' . $gateBadge . ' <span class="badge badge-neutral">' . $advCount . ' QA Advisories (Non-Blocking)</span></p>'
             . '<form method="get" action="/instrument" class="inline-form"><label for="application_id">Application:</label>'

@@ -90,6 +90,12 @@ final class RosterAdminController
         }
 
         $body = $bannerHtml
+            . LayoutView::screenGuide(
+                'Committee Roster &amp; Officer Accounts',
+                'View the 12 PIC deliverable assignments, dual-hat conflict protections, and issue zero-email activation or reset codes.',
+                'Next Step: School Permits',
+                '/institution'
+            )
             . '<div class="card"><h1>Committee Roster, Dual-Hat Matrix &amp; Accounts</h1><p>' . $instHtml . '</p>'
             . '<table><thead><tr><th>Officer</th><th>Institute</th><th>Roles</th><th>Dual-Hat Keys</th><th>Status</th><th>Zero-Email Admin (Step-Up)</th></tr></thead>'
             . '<tbody>' . $rowsHtml . '</tbody></table></div>'
