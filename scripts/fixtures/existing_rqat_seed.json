@@ -1,0 +1,174 @@
+{
+  "applications": [
+    {
+      "program_code": "BSCS",
+      "program_title": "Bachelor of Science in Computer Science",
+      "cmo_basis": "CMO No. 25, s. 2015",
+      "institute_code": "IICT",
+      "stage": "GP",
+      "status": "HELD_IN_ABEYANCE",
+      "lead_program_code": null,
+      "instrument_rows": [
+        {
+          "section_code": "APPLICATION",
+          "status": "COMPLIED",
+          "severity": "NONE",
+          "drive_url": "https://drive.google.com/drive/folders/15qwoOY4eqyrYe_qYQuJmvwPTBXcYAd-s",
+          "evidence_notes": "Affidavit of Head of HEI; application received June 25, 2026."
+        },
+        {
+          "section_code": "ESTABLISHMENT",
+          "status": "COMPLIED",
+          "severity": "NONE",
+          "drive_url": "https://drive.google.com/drive/folders/1xzfvegfuBJwOY2KTEb8x4FjCt6i7T2Ph",
+          "evidence_notes": "SEC Amended Articles (2022) for Asian Christian Technological School and Colleges, Inc."
+        },
+        {
+          "section_code": "SITE_OWNERSHIP",
+          "status": "COMPLIED",
+          "severity": "NONE",
+          "drive_url": "https://drive.google.com/drive/folders/1aOLO9hAkSbQXd9GLImAymi4ar8qwtkoi",
+          "evidence_notes": "Contract of Lease valid Jan 5, 2023 to Jan 31, 2073."
+        }
+      ],
+      "evaluation": {
+        "ched_reference_no": "CHED-NCR-2026-IP-BSCS",
+        "evaluation_date": "2026-12-10",
+        "evaluators_list": "Dr. Arlene R. Caballero; Dr. Rejan L. Tadeo; Maridel T. Negradas (CHED NCR ES II)",
+        "overall_action": "HELD_IN_ABEYANCE",
+        "ched_errata_notes": "Page 71 closing recommendation referenced 'Bachelor of Science in Information System' instead of BSCS; compliance due on or before January 28, 2027.",
+        "created_by_pic": "PIC-04",
+        "findings": [
+          {
+            "finding_code": "F-01",
+            "instrument_part": "PART_II",
+            "page_citation": "Part II p. 42",
+            "instrument_row_ref": "II.A Administration & Faculty Qualifications",
+            "rqat_remark": "Complete notarized FT contracts, prior-employer clearance, and 201 files for IICT Dean and Core CS faculty.",
+            "atomic_deliverable": "Compile signed 201 files, notarized FT commitments/contracts, and plantilla links for BSCS faculty.",
+            "lead_pic": "PIC-05",
+            "joint_pic": "PIC-01",
+            "target_date": "2027-01-20",
+            "gdrive_url": "https://drive.google.com/drive/folders/15qwoOY4eqyrYe_qYQuJmvwPTBXcYAd-s"
+          },
+          {
+            "finding_code": "F-02",
+            "instrument_part": "PART_II",
+            "page_citation": "Part II p. 58",
+            "instrument_row_ref": "II.C Curriculum, OBTLPs & Capstone Rubrics",
+            "rqat_remark": "Ensure 4-year OBTL syllabi, grading rubrics, and CMO 25 s. 2015 alignment matrix are complete and signed.",
+            "atomic_deliverable": "Finalize and upload signed BSCS OBTL syllabi set and comparative curriculum matrix.",
+            "lead_pic": "PIC-02",
+            "joint_pic": "PIC-06",
+            "target_date": "2027-01-20",
+            "gdrive_url": "https://drive.google.com/drive/folders/15qwoOY4eqyrYe_qYQuJmvwPTBXcYAd-s"
+          }
+        ]
+      }
+    },
+    {
+      "program_code": "BSEMC",
+      "program_title": "Bachelor of Science in Entertainment and Multimedia Computing",
+      "cmo_basis": "CMO No. 02, s. 2014",
+      "institute_code": "IICT",
+      "stage": "GP",
+      "status": "HELD_IN_ABEYANCE",
+      "lead_program_code": "BSCS",
+      "instrument_rows": [
+        {
+          "section_code": "LABORATORY",
+          "status": "NOT_COMPLIED",
+          "severity": "CMO_DEFICIENCY",
+          "drive_url": "https://drive.google.com/drive/folders/1Aebe-1hRHuzz1QuJ8tBp8uRUbgFttAL9?usp=drive_link",
+          "evidence_notes": "Specialized multimedia/GPU lab undertaking & FOSS/licensed software inventory required."
+        }
+      ],
+      "evaluation": {
+        "ched_reference_no": "CHED-NCR-2026-IP-BSEMC",
+        "evaluation_date": "2026-12-10",
+        "evaluators_list": "Mr. Edward D. Bustillos; Dr. Rejan L. Tadeo; Maridel T. Negradas (CHED NCR ES II)",
+        "overall_action": "HELD_IN_ABEYANCE",
+        "ched_errata_notes": "Part I references Lead BSCS Evaluation Tool; compliance due on or before January 28, 2027.",
+        "created_by_pic": "PIC-04",
+        "findings": [
+          {
+            "finding_code": "F-01",
+            "instrument_part": "PART_II",
+            "page_citation": "Part II p. 31",
+            "instrument_row_ref": "II.D Specialized Animation & GPU Laboratory",
+            "rqat_remark": "Submit purchase orders/undertaking and commercial/FOSS license proofs for BSEMC studio workstations.",
+            "atomic_deliverable": "Upload BSEMC specialized lab PO/undertaking, equipment list, and software license proofs.",
+            "lead_pic": "PIC-01",
+            "joint_pic": "PIC-04",
+            "target_date": "2027-01-20",
+            "gdrive_url": "https://drive.google.com/drive/folders/1Aebe-1hRHuzz1QuJ8tBp8uRUbgFttAL9?usp=drive_link"
+          },
+          {
+            "finding_code": "F-02",
+            "instrument_part": "PART_II",
+            "page_citation": "Part II p. 37",
+            "instrument_row_ref": "II.F Intellectual Property Rights Policy & Manual",
+            "rqat_remark": "Provide BOT-approved IPR Policy, finalized IPR Manual with attached forms, and open-source/CC citation clause.",
+            "atomic_deliverable": "Submit BOT resolution approving IPR Policy and signed IPR Manual with open-source/CC clause.",
+            "lead_pic": "PIC-11",
+            "joint_pic": "PIC-04",
+            "target_date": "2027-01-22",
+            "gdrive_url": "https://drive.google.com/drive/folders/1Aebe-1hRHuzz1QuJ8tBp8uRUbgFttAL9?usp=drive_link"
+          }
+        ]
+      }
+    },
+    {
+      "program_code": "BSIS",
+      "program_title": "Bachelor of Science in Information System",
+      "cmo_basis": "CMO No. 25, s. 2015",
+      "institute_code": "IICT",
+      "stage": "GP",
+      "status": "HELD_IN_ABEYANCE",
+      "lead_program_code": "BSCS",
+      "instrument_rows": [
+        {
+          "section_code": "IPR_POLICY",
+          "status": "NOT_COMPLIED",
+          "severity": "CMO_DEFICIENCY",
+          "drive_url": "https://drive.google.com/drive/folders/1dhzDhbXqAuv4xMxXZNZuzfyuK2x_TUJZ",
+          "evidence_notes": "BOT resolution missing; IPR Manual marked as incomplete draft without attached forms."
+        }
+      ],
+      "evaluation": {
+        "ched_reference_no": "CHED-NCR-2026-IP-BSIS",
+        "evaluation_date": "2026-12-10",
+        "evaluators_list": "Dr. Arlene R. Caballero; Mr. Edward D. Bustillos; Maridel T. Negradas (CHED NCR ES II)",
+        "overall_action": "HELD_IN_ABEYANCE",
+        "ched_errata_notes": "Page 48 closing recommendation referenced 'Bachelor of Science in Entertainment and Multimedia Computing' instead of BSIS; compliance due on or before January 28, 2027.",
+        "created_by_pic": "PIC-04",
+        "findings": [
+          {
+            "finding_code": "F-01",
+            "instrument_part": "PART_II",
+            "page_citation": "Part II p. 47",
+            "instrument_row_ref": "II.F Presence of Intellectual Property Rights Policy",
+            "rqat_remark": "Submit Board resolution approving IPR Policy; finalize signed IPR Manual with forms and explicit open-source/Creative Commons citation clause.",
+            "atomic_deliverable": "Finalize and sign IPR Manual with forms, BOT approval resolution, and open-source/CC citation provision.",
+            "lead_pic": "PIC-11",
+            "joint_pic": "PIC-03",
+            "target_date": "2027-01-22",
+            "gdrive_url": "https://drive.google.com/drive/folders/1dhzDhbXqAuv4xMxXZNZuzfyuK2x_TUJZ"
+          },
+          {
+            "finding_code": "F-02",
+            "instrument_part": "PART_I",
+            "page_citation": "Part I p. 11",
+            "instrument_row_ref": "I.H Library Holdings & CMO 22 s. 2021 Compliance",
+            "rqat_remark": "Verify non-photocopied textbook accession records and full-time PRC-licensed Head Librarian credentials.",
+            "atomic_deliverable": "Upload PRC-licensed Head Librarian 201 file and updated CMO 22 s. 2021 accession summary.",
+            "lead_pic": "PIC-07",
+            "joint_pic": "PIC-03",
+            "target_date": "2027-01-20",
+            "gdrive_url": "https://drive.google.com/drive/folders/1gw5cZO1qVvYuO8yVARrRYT0g94"
+          }
+        ]
+      }
+    }
+  ]
+}

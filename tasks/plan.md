@@ -1,38 +1,36 @@
-# Implementation Plan: `epic-7-capa-resubmission` (`RQAT-7`)
+# Implementation Plan: `epic-10-existing-findings-seeder` (`RQAT-48`)
 
-- **Spec:** [SPEC-epic-7-capa-resubmission.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-7-capa-resubmission.md)
-- **Jira:** `RQAT-7` (Stories 7.1–7.4 / `RQAT-33`–`RQAT-36`)
-- **Goal:** Deliver Post-RQAT Deficiency Remediation (CAPA), PIC Directives (`ACTS-YYYY-LTR-NNN`), Staging/Link Hygiene, Pre-Filled Evaluation Instrument Exporter, and Mock RQAT Walkthrough + Gate C Hardening Report.
+- **Spec:** [SPEC-epic-10-existing-findings-seeder.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-10-existing-findings-seeder.md)
+- **Jira:** `RQAT-48` (Stories 10.1–10.4 / `RQAT-50`–`RQAT-53`)
+- **Goal:** Pre-populate `BSCS` (Lead), `BSEMC` (Sibling), and `BSIS` (Sibling) applications, real CHED-NCR December 10, 2026 evaluation records & findings, and `ACTS-2026-LTR-001`..`012` PIC checklists idempotently via `scripts/seed.php`.
 
 ---
 
 ## Architecture & Dependency Order
 
 ```
-008_epic7_capa_resubmission.sql (rqat_evaluations, capa_findings, gate_c_hardening_reports)
+scripts/fixtures/existing_rqat_seed.json (audited BSCS/BSEMC/BSIS baseline)
         │
         ▼
-App\Domain\CapaResubmissionService
-  ├── ingestEvaluation() / decomposeFindings()       (Story 7.1)
-  ├── generatePicDirective() / advanceLifecycle()    (Story 7.2)
-  ├── evaluateStagingHygiene() / exportPacket()      (Story 7.3)
-  └── recordMockWalkthrough() / signGateCHardening() (Story 7.4)
+App\Domain\ExistingFindingsSeeder::seedFromJson(PDO $pdo, string $fixturePath)
+  ├── Upsert BSCS (Lead) + BSEMC & BSIS (Siblings) in applications
+  ├── Seed baseline Part I/II instrument_responses (Drive URLs + status)
+  ├── Insert rqat_evaluations (CHED-NCR-2026-IP-BSCS/BSEMC/BSIS, 2026-12-10)
+  └── Insert capa_findings mapped to PIC-01..PIC-12 -> officers.officer_id
         │
         ▼
-App\Http\CapaController + LayoutView (/capa) + public/index.php
+scripts/seed.php (--env=dev / --env=test) + ExistingFindingsSeederTest
 ```
 
 ---
 
 ## Key Design Decisions & Mitigations
 
-1. **Reuse Existing Hygiene Scanner:** `CapaResubmissionService::evaluateStagingHygiene()` calls `HygieneScannerService::scanFile()` and `assertValidPdf()` on staged files, plus checks non-zero `filesize()`, `https://` URLs, and `viewer_access_verified = 1`, avoiding duplicate OOXML/PDF logic.
-2. **Strict Lifecycle Ordering:** `Draft -> Signed -> GDrive` transitions validate prerequisites (`Signed` requires `Draft = DONE`; `GDrive` requires `Signed = DONE`) so Attachment A checklists cannot skip committee sign-off.
-3. **Hard Gate C Export Block:** `exportResubmissionPacket()` verifies `gate_c_hardening_reports.status === 'SIGNED_READY'`, zero `NOT_COMPLIED` or `PENDING` mock findings, and zero staging hygiene failures before generating Cover Letter, Omnibus Affidavit summary, Document Access Directory, and `"DOCUMENTS REQUIRED"` URL bindings.
-4. **In-Portal & Zero-Email:** All directives (`ACTS-YYYY-LTR-NNN`), Attachment A tables, and overdue flags render inside `/capa` with strict CSP (`default-src 'self'`), CSRF, and RBAC.
+1. **Zero Schema Changes:** Reuses `applications`, `instrument_responses`, `rqat_evaluations`, `capa_findings`, and `pic_deliverable_mappings` from Epics 1, 2, and 7.
+2. **Non-Destructive Idempotency:** Uses `SELECT` / `INSERT IGNORE` on natural keys (`program_code + stage`, `evaluation_id + finding_code`, `application_id + section_code`) so existing user progress is never overwritten on repeat runs.
+3. **Real Grounded Extraction:** Extracts actual `Not Complied` / `Complied` remarks, Part I/II citations, and Google Drive links from `Evaluation-Tool_BSCS.docx.pdf`, `Evaluation-Tool_BSEMC.docx.pdf`, and `Evaluation-Tool_BSIS.docx.pdf`.
 
 ---
 
 ## Checkpoints
-1. **Slice 1 (`CapaResubmissionTest`):** Migration `008_epic7_capa_resubmission.sql` + `CapaResubmissionService` pass RED -> GREEN tests.
-2. **Slice 2 (`CapaHttpTest` + Full Regression):** `CapaController`, `/capa*` routes, `LayoutView` nav link, `check-fast.ps1` (`finding_count: 0`), `migrate.php --env=dev`, and full `tests/run.php` pass.
+1. **Slice 1 (`ExistingFindingsSeederTest` + `seed.php`):** Fixture + `ExistingFindingsSeeder` + `seed.php` integration pass RED -> GREEN tests, idempotent repeat run, `check-fast.ps1` (`finding_count: 0`), `seed.php --env=dev`, and full `tests/run.php`.

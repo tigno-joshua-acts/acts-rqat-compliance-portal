@@ -28,8 +28,8 @@ Last reviewed: 2026-12-30 by @tigno.joshua
 
 | Metric | Today | Direction |
 |---|---|---|
-| Passing integration tests (`tests/run.php`) | 33 (Epic 9 complete baseline) | must not fall |
-| Total test assertions | 427 (Epic 9 complete baseline) | must not fall |
+| Passing integration tests (`tests/run.php`) | 34 (Epic 10 baseline) | must not fall |
+| Total test assertions | 437 (Epic 10 baseline) | must not fall |
 
 ## Exceptions
 

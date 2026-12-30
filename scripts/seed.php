@@ -188,11 +188,17 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpa
         'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
         Env::get('BOOTSTRAP_ADMIN_LOGIN_ID', 'tigno.joshua.acts@gmail.com')
     );
+    $existingRes = null;
+    $existingFixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'existing_rqat_seed.json';
+    if (is_file($existingFixture) && $pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() !== false) {
+        $existingRes = ExistingFindingsSeeder::seedFromJson($pdo, $existingFixture);
+    }
     echo json_encode([
         'env' => $env,
         'institutes' => $res['institutes'],
         'officers' => $res['officers'],
         'pic_mappings' => $res['pic_mappings'],
+        'existing_findings' => $existingRes,
         'bootstrap_login_id' => $res['bootstrap_login_id'],
         'bootstrap_activate_url' => $res['bootstrap_token'] !== null ? '/activate?token=' . $res['bootstrap_token'] : null,
     ], JSON_PRETTY_PRINT) . "\n";
