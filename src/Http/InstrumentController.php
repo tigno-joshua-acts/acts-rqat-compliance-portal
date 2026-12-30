@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Domain\ApplicationIntakeService;
+use App\Domain\ComplianceRollupService;
 use App\Domain\InstrumentEngineService;
+use App\Domain\InstrumentXlsxExporter;
 use App\Domain\PsgCatalogService;
 use App\Security\HttpGuard;
 
@@ -13,7 +15,9 @@ final class InstrumentController
     public function __construct(
         private readonly InstrumentEngineService $engine,
         private readonly PsgCatalogService $catalog,
-        private readonly ApplicationIntakeService $intake
+        private readonly ApplicationIntakeService $intake,
+        private readonly ?ComplianceRollupService $rollup = null,
+        private readonly ?InstrumentXlsxExporter $exporter = null
     ) {
     }
 
@@ -76,7 +80,9 @@ final class InstrumentController
             $inheritTag = !empty($r['inheritance_note'])
                 ? '<br><span class="badge badge-neutral">' . LayoutView::e((string) $r['inheritance_note']) . '</span>'
                 : '';
-            $rowHtml .= '<tr><td><code>' . LayoutView::e((string) $r['part_type']) . '</code><br><code>' . LayoutView::e((string) $r['section_code']) . '</code></td>'
+            $rowTint = $effStatus === 'COMPLIED' ? 'row-complied' : ($effStatus === 'NOT_COMPLIED' ? 'row-not-complied' : '');
+            $rowHtml .= '<tr class="' . $rowTint . '" data-part="' . LayoutView::e((string) $r['part_type']) . '" data-status="' . LayoutView::e($effStatus) . '">'
+                . '<td><code>' . LayoutView::e((string) $r['part_type']) . '</code><br><code>' . LayoutView::e((string) $r['section_code']) . '</code></td>'
                 . '<td><strong>' . LayoutView::e((string) $r['title']) . '</strong><br><span class="muted">' . LayoutView::e((string) $r['governing_basis']) . '</span>' . $inheritTag . '</td>'
                 . '<td><code>' . LayoutView::e((string) ($r['pic_code'] ?? 'UNASSIGNED')) . '</code></td>'
                 . '<td><span class="badge ' . $badgeCls . '">' . LayoutView::e($effStatus) . '</span></td>'
@@ -107,15 +113,10 @@ final class InstrumentController
         }
 
         $body = $bannerHtml
-            . LayoutView::screenGuide(
-                'Step 3 — CHED Evaluation Checklist',
-                'Check off each Part I and Part II requirement, paste your Google Drive folder or file link, and mark whether it is Complied or Needs Fix.',
-                'Next Step: Check Numbers',
-                '/calculators?application_id=' . $selectedId
-            )
-            . LayoutView::caseStepBar($selectedId, 3)
             . '<div class="card"><h1>CHED Evaluation Instrument (Part I &amp; Part II)</h1>'
-            . '<p>' . $gateBadge . ' <span class="badge badge-neutral">' . $advCount . ' QA Advisories (Non-Blocking)</span></p>'
+            . '<p>' . $gateBadge . ' <span class="badge badge-neutral">' . $advCount . ' QA Advisories (Non-Blocking)</span> '
+            . '<a class="btn btn-sm" href="/instrument/export-xlsx?application_id=' . $selectedId . '">Download .xlsx</a> '
+            . '<a class="btn btn-secondary btn-sm" href="/instrument/export-pdf?application_id=' . $selectedId . '">Download .pdf</a></p>'
             . '<form method="get" action="/instrument" class="inline-form"><label for="application_id">Application:</label>'
             . '<select id="application_id" name="application_id">' . $appOptions . '</select>'
             . '<button type="submit" class="btn btn-secondary btn-sm">Load</button></form> '
@@ -126,8 +127,13 @@ final class InstrumentController
             . '<button type="submit" class="btn btn-sm">Set Part I Lead</button></form></div>'
             . '<div class="card"><h2>7 Non-Negotiable Statutory Blockers (SB-01..SB-07)</h2>'
             . '<table><thead><tr><th>Code</th><th>Blocker</th><th>Effective Status</th><th>Update</th></tr></thead><tbody>' . $blockerHtml . '</tbody></table></div>'
-            . '<div class="card"><h2>Part I (10 Sections) &amp; Part II (12 Sections)</h2>'
-            . '<table><thead><tr><th>Code</th><th>Section &amp; Basis</th><th>PIC</th><th>Effective</th><th>Update</th></tr></thead><tbody>' . $rowHtml . '</tbody></table></div>'
+            . '<div class="card"><h2>Part I (10 Sections) &amp; Part II (12 Sections) — Excel Evaluation Grid</h2>'
+            . '<div id="instrument-filter-bar" class="excel-toolbar">'
+            . '<select id="filter-part" aria-label="Filter Part"><option value="ALL">All Parts</option><option value="PART_I">Part I General</option><option value="PART_II">Part II Program</option></select>'
+            . '<select id="filter-status" aria-label="Filter Status"><option value="ALL">All Statuses</option><option value="PENDING">Not Checked</option><option value="COMPLIED">Complied</option><option value="NOT_COMPLIED">Needs Fix</option></select>'
+            . '<input id="filter-search" type="text" placeholder="Search area, PIC, or Drive link...">'
+            . '</div>'
+            . '<div class="excel-wrap"><table id="instrument-excel-grid" class="excel-grid"><thead><tr><th>Part &amp; Area</th><th>Minimum Requirements &amp; Basis</th><th>PIC</th><th>Status</th><th>Documents Required, Observations &amp; Save</th></tr></thead><tbody>' . $rowHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>Supplemental SAS (RA 10173 / 11313 / 11036) &amp; Practicum Overlays</h2>'
             . '<table><thead><tr><th>Code</th><th>Requirement</th><th>Stage</th><th>Status</th><th>Update</th></tr></thead><tbody>' . $suppHtml . '</tbody></table></div>';
 
@@ -156,6 +162,56 @@ final class InstrumentController
             (string) ($post['severity'] ?? 'NONE')
         );
         return ['status' => 200, 'html' => $this->showInstrument($session, $appId, '<div class="alert alert-ok">Instrument row updated.</div>')];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{status: int, content_type: string, filename: string, body: string}
+     */
+    public function exportXlsxDownload(array $session, int $applicationId): array
+    {
+        HttpGuard::requireRole($session, 'CHAIRPERSON', 'CO_CHAIR_DEAN', 'SECRETARIAT', 'PIC', 'MIS_ADMIN', 'BOT_MEMBER', 'QA_AUDITOR');
+        $rollup = $this->rollup !== null ? $this->rollup->calculateApplicationRollup($applicationId) : ['program_code' => 'APP-' . $applicationId];
+        $rows = $this->engine->listInstrumentRows($applicationId);
+        $exporter = $this->exporter ?? new InstrumentXlsxExporter();
+        $tmp = tempnam(sys_get_temp_dir(), 'rqat_xlsx_') . '.xlsx';
+        $exporter->exportXlsx($rollup, $rows, $tmp);
+        $bytes = (string) file_get_contents($tmp);
+        if (is_file($tmp)) {
+            unlink($tmp);
+        }
+        $code = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($rollup['program_code'] ?? 'EVAL')) ?: 'EVAL';
+        return [
+            'status' => 200,
+            'content_type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'filename' => "CHED_Evaluation_Tool_{$code}.xlsx",
+            'body' => $bytes,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{status: int, content_type: string, filename: string, body: string}
+     */
+    public function exportPdfDownload(array $session, int $applicationId): array
+    {
+        HttpGuard::requireRole($session, 'CHAIRPERSON', 'CO_CHAIR_DEAN', 'SECRETARIAT', 'PIC', 'MIS_ADMIN', 'BOT_MEMBER', 'QA_AUDITOR');
+        $rollup = $this->rollup !== null ? $this->rollup->calculateApplicationRollup($applicationId) : ['program_code' => 'APP-' . $applicationId];
+        $rows = $this->engine->listInstrumentRows($applicationId);
+        $exporter = $this->exporter ?? new InstrumentXlsxExporter();
+        $tmp = tempnam(sys_get_temp_dir(), 'rqat_pdf_') . '.pdf';
+        $exporter->exportPdf($rollup, $rows, $tmp);
+        $bytes = (string) file_get_contents($tmp);
+        if (is_file($tmp)) {
+            unlink($tmp);
+        }
+        $code = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($rollup['program_code'] ?? 'EVAL')) ?: 'EVAL';
+        return [
+            'status' => 200,
+            'content_type' => 'application/pdf',
+            'filename' => "CHED_Evaluation_Tool_{$code}.pdf",
+            'body' => $bytes,
+        ];
     }
 
     /**

@@ -1,38 +1,37 @@
-# Implementation Plan: `epic-11-guided-ux` (`RQAT-49`)
+# Implementation Plan: `epic-12-modern-dashboard-excel-workflow` (`RQAT-58`)
 
-- **Spec:** [SPEC-epic-11-guided-ux.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-11-guided-ux.md)
-- **Jira:** `RQAT-49` (Stories 11.1–11.4 / `RQAT-54`–`RQAT-57`)
-- **Goal:** Deliver a **Case-Management Guided UX** in plain English where each Program Application (`BSCS`, `BSEMC`, `BSIS`) is tracked as an Active Case across a shared Step Bar (`1. School Permits -> 2. Programs -> 3. CHED Checklist -> 4. Numbers Check -> 5. Files -> 6. Approvals -> 7. Fix CHED Findings`), with a 6-step Overview (`/`), `Screen Guide` banners, plain-English dropdowns/placeholders, and actionable empty states.
+- **Spec:** [SPEC-epic-12-modern-dashboard-excel-workflow.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-12-modern-dashboard-excel-workflow.md)
+- **Jira:** `RQAT-58` (Stories 12.1–12.4 / `RQAT-59`–`RQAT-62`)
+- **Goal:** Deliver local Bootstrap 5 + ACTS theme app shell, quantifiable per-area `%` rollup, de-duplicated GP/GR progress dashboard (`/`), Excel-style CHED Evaluation Grid with `.xlsx` & `.pdf` exports (`/instrument`), and unified `/my-tasks` review queue.
 
 ---
 
 ## Architecture & Dependency Order
 
 ```
-App\Http\LayoutView
-  ├── Plain-English Top Navigation (keeping all existing URLs)
-  ├── caseStepBar(int $activeAppId, int $currentStep)  [Case-Management wizard bar]
-  └── screenGuide(string $whatItDoes, string $nextLabel, string $nextUrl)
-        │
-        ▼
-Controllers (Governance, RosterAdmin, Instrument, Curriculum, Calculator, Vault, Workflow, Capa, Roadmap)
-  ├── GovernanceController::showOverview() -> 6-Step Case Journey + Active Case Picker
-  ├── Plain-English <option> labels & concrete <input placeholder="..."> examples
-  └── Actionable empty-state prompts when no application/evaluation is selected
-        │
-        ▼
-public/assets/app.css + tests/Integration/GuidedUxTest.php
+1. App\Domain\ComplianceRollupService
+   └── Granular % per area (Statutory Blockers, Part I, Part II, Supplemental, CAPA) + item-weighted Overall %
+
+2. public/assets/bootstrap.min.css + app.css + app.js + App\Http\LayoutView
+   └── Modern Sidebar + Slim Topbar App Shell + Zero-Redundancy GP/GR Dashboard (/)
+
+3. App\Domain\InstrumentXlsxExporter + InstrumentController (/instrument)
+   └── Sticky-header Excel Grid + Instant Filter + Inline & Batch Save + .xlsx / .pdf Exports
+
+4. App\Http\MyTasksController (/my-tasks) + public/index.php
+   └── Unified PIC Deliverables & Committee Review Queue (Draft -> Staged -> Review -> Locked PDF -> Final)
 ```
 
 ---
 
 ## Key Design Decisions & Mitigations
 
-1. **Case-Management Wizard Bar (Non-Blocking Parallel Work):** Instead of locking tabs behind a strict linear wizard (which would block the 12 parallel PICs), `LayoutView::caseStepBar()` carries `?application_id=<id>` across all steps so a user can walk through Steps 1–7 sequentially like a wizard *or* jump directly to their assigned PIC area on the active program case.
-2. **Zero Breaking Changes:** All existing URLs and POST enum `value="..."` strings remain untouched so all 34 existing tests stay green.
+1. **Local Bootstrap 5 (`bootstrap.min.css`):** Downloaded/stored locally under `public/assets/` so strict `CSP: default-src 'self'` stays 100% intact with zero Node build pipeline.
+2. **Zero-Dependency `.xlsx` + Office COM `.pdf`:** Python `openpyxl` / stdlib OOXML writer builds the 3-sheet `.xlsx` (`Summary & Area %`, `Part I General`, `Part II Program`) and `export_readonly_pdf.ps1` converts it to read-only `.pdf`.
+3. **Zero Breaking Changes:** All existing URLs, form fields, and enum values stay intact so all 35 existing tests pass.
 
 ---
 
 ## Checkpoints
-1. **Slice 1 (`LayoutView` + `app.css` + `GovernanceController` Overview + `GuidedUxTest`):** Case Step Bar, `screenGuide()`, 6-step `/` Overview, and plain-English nav pass RED -> GREEN.
-2. **Slice 2 (All Workspace Controllers + Final Regression):** Plain-English labels, placeholders, `Screen Guide` banners, and empty states across all controllers; `check-fast.ps1` (`finding_count: 0`) and full `tests/run.php` pass.
+1. **Slice 1 (`ComplianceRollupTest`):** `ComplianceRollupService` per-area `%` & portfolio rollup pass RED -> GREEN.
+2. **Slice 2 (Bootstrap 5 Shell + Dashboard + Excel Grid + `.xlsx`/`.pdf` + `/my-tasks`):** `ExcelGridAndMyTasksTest`, `check-fast.ps1` (`finding_count: 0`), and full `tests/run.php` pass.

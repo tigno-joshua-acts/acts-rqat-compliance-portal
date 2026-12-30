@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Domain\ApplicationIntakeService;
+use App\Domain\ComplianceRollupService;
 use App\Domain\InstitutionGovernanceService;
 use App\Domain\RosterRepository;
 use App\Security\HttpGuard;
@@ -14,7 +15,8 @@ final class GovernanceController
     public function __construct(
         private readonly InstitutionGovernanceService $gov,
         private readonly ApplicationIntakeService $intake,
-        private readonly RosterRepository $roster
+        private readonly RosterRepository $roster,
+        private readonly ?ComplianceRollupService $rollup = null
     ) {
     }
 
@@ -64,15 +66,49 @@ final class GovernanceController
             . '<div class="step-row"><div><strong>Step 7: Fix CHED Findings &amp; Export Resubmission Packet</strong><br><span class="muted">Track per-person checklists, run Mock Walkthrough, and sign Gate C before export.</span></div><div><a class="btn btn-sm" href="/capa' . LayoutView::e($q) . '">Open Step 7</a></div></div>'
             . '</div>';
 
-        $body = $guide . LayoutView::caseStepBar($firstAppId, 1)
-            . '<div class="card"><h1>Institutional Readiness Overview</h1>'
-            . '<div class="grid-3">'
-            . '<div class="card"><h3>Statutory Permits</h3><p>' . $blockerBadge . '</p><a href="/institution">Manage Permits &amp; Signatory</a></div>'
-            . '<div class="card"><h3>Committee Roster</h3><p><strong>' . $activeCount . '</strong> Active Officers</p><a href="/roster">View Roster &amp; Accounts</a></div>'
-            . '<div class="card"><h3>Program Applications</h3><p><strong>' . count($apps) . '</strong> Applications (' . $holdCount . ' Payment Holds)</p><a href="/applications">Manage Applications &amp; Fees</a></div>'
-            . '</div></div>'
-            . $stepsHtml;
-        return LayoutView::render('Home Guide', $body, $session);
+        $portfolios = $this->rollup !== null ? $this->rollup->listPortfolioRollups() : [];
+        $avgPct = 0.0;
+        $openCapa = 0;
+        $progRows = '';
+        foreach ($portfolios as $p) {
+            $avgPct += (float) $p['overall_pct'];
+            $openCapa += ((int) $p['areas']['capa_remediation']['total'] - (int) $p['areas']['capa_remediation']['complied']);
+            $aid = (int) $p['application_id'];
+            $pctVal = (float) $p['overall_pct'];
+            $a = $p['areas'];
+            $progRows .= '<tr>'
+                . '<td><strong>' . LayoutView::e((string) $p['program_code']) . '</strong><br><span class="muted">' . LayoutView::e((string) $p['program_title']) . '</span></td>'
+                . '<td><span class="badge badge-neutral">' . LayoutView::e((string) $p['stage']) . '</span></td>'
+                . '<td><strong>' . $pctVal . '%</strong><br><progress class="w-100" value="' . $pctVal . '" max="100"></progress></td>'
+                . '<td>'
+                . '<span class="badge badge-neutral">Blockers ' . $a['statutory_blockers']['pct'] . '%</span> '
+                . '<span class="badge badge-neutral">Part I ' . $a['part_1_general']['pct'] . '%</span> '
+                . '<span class="badge badge-neutral">Part II ' . $a['part_2_program']['pct'] . '%</span> '
+                . '<span class="badge badge-neutral">CAPA ' . $a['capa_remediation']['pct'] . '%</span>'
+                . '</td>'
+                . '<td>'
+                . '<a class="btn btn-sm" href="/instrument?application_id=' . $aid . '">Evaluation Grid</a> '
+                . '<a class="btn btn-secondary btn-sm" href="/capa?application_id=' . $aid . '">CAPA</a>'
+                . '</td></tr>';
+        }
+        if ($portfolios !== []) {
+            $avgPct = round($avgPct / count($portfolios), 1);
+        }
+
+        $kpiHtml = '<div class="grid-3 mb-3">'
+            . '<div class="kpi-tile"><div class="kpi-label">Active GP / GR Programs</div><div class="kpi-value">' . count($apps) . '</div><div class="muted">' . $activeCount . ' Active Officers</div></div>'
+            . '<div class="kpi-tile"><div class="kpi-label">Portfolio Readiness Average</div><div class="kpi-value">' . $avgPct . '%</div><div class="muted">' . $openCapa . ' Open CAPA Findings</div></div>'
+            . '<div class="kpi-tile"><div class="kpi-label">Institutional Permits</div><div class="kpi-value">' . $blockerBadge . '</div><div><a href="/institution">Review Permits &amp; Signatory</a></div></div>'
+            . '</div>';
+
+        $tableHtml = $progRows !== ''
+            ? '<table class="table table-sm align-middle"><thead><tr><th>Program</th><th>Stage</th><th>Overall %</th><th>Per-Area Compliance %</th><th>Actions</th></tr></thead><tbody>' . $progRows . '</tbody></table>'
+            : '<div class="alert alert-warn">No program applications yet. <a href="/applications">Create a Program Application</a> to begin tracking.</div>';
+
+        $body = '<div class="card"><h1>GP &amp; GR Compliance Progress Dashboard</h1>'
+            . '<p class="muted">Live item-weighted compliance across all active Government Permit (GP) and Government Recognition (GR) applications.</p>'
+            . $kpiHtml . $tableHtml . '</div>';
+        return LayoutView::render('GP / GR Dashboard', $body, $session);
     }
 
     /**

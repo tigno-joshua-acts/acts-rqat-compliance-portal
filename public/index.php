@@ -52,8 +52,10 @@ try {
 
     $authCtrl = new AuthController($pdo, $auth, $sessions, $totp, $crypto);
     $rosterCtrl = new RosterAdminController($roster, $auth);
-    $govCtrl = new GovernanceController($gov, $intake, $roster);
-    $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake);
+    $rollupSvc = new App\Domain\ComplianceRollupService($pdo, $instrumentEngine);
+    $govCtrl = new GovernanceController($gov, $intake, $roster, $rollupSvc);
+    $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake, $rollupSvc, new App\Domain\InstrumentXlsxExporter());
+    $myTasksCtrl = new App\Http\MyTasksController($pdo);
     $vaultCtrl = new VaultController($vaultService, $intake);
     $currSvc = new App\Domain\CurriculumService($pdo);
     $utilSvc = new App\Domain\UtilizationService($pdo);
@@ -180,8 +182,20 @@ try {
         $send($rosterCtrl->handleDeactivate($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/roles' && $method === 'POST') {
         $send($rosterCtrl->handleRoles($session, $_POST));
+    } elseif ($uriPath === '/my-tasks' && $method === 'GET') {
+        echo $myTasksCtrl->showMyTasks($session);
     } elseif ($uriPath === '/instrument' && $method === 'GET') {
         echo $instCtrl->showInstrument($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/instrument/export-xlsx' && $method === 'GET') {
+        $dl = $instCtrl->exportXlsxDownload($session, (int) ($_GET['application_id'] ?? 0));
+        header('Content-Type: ' . $dl['content_type']);
+        header('Content-Disposition: attachment; filename="' . $dl['filename'] . '"');
+        echo $dl['body'];
+    } elseif ($uriPath === '/instrument/export-pdf' && $method === 'GET') {
+        $dl = $instCtrl->exportPdfDownload($session, (int) ($_GET['application_id'] ?? 0));
+        header('Content-Type: ' . $dl['content_type']);
+        header('Content-Disposition: attachment; filename="' . $dl['filename'] . '"');
+        echo $dl['body'];
     } elseif ($uriPath === '/instrument/row' && $method === 'POST') {
         $send($instCtrl->handleRowPost($session, $_POST));
     } elseif ($uriPath === '/instrument/blocker' && $method === 'POST') {

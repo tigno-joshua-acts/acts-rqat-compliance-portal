@@ -194,3 +194,97 @@ th { background: #f8fafc; color: var(--navy); font-weight: 700; }
   border-bottom: 1px solid var(--border);
 }
 .step-row:last-child { border-bottom: none; }
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: calc(100vh - 76px);
+}
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 1fr; }
+}
+.sidebar {
+  background: #ffffff;
+  border-right: 1px solid var(--border);
+  padding: 1rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.sidebar-group {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 0.75rem 0.5rem 0.25rem;
+}
+.sidebar a {
+  display: block;
+  padding: 0.42rem 0.65rem;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.sidebar a:hover { background: #eff6ff; color: var(--acts-royal); }
+.main-panel { min-width: 0; padding: 1.25rem 1.5rem 2.5rem; }
+.kpi-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--acts-sky);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+}
+.kpi-value { font-size: 1.6rem; font-weight: 700; color: var(--acts-royal); line-height: 1.2; }
+.kpi-label { font-size: 0.8rem; color: var(--muted); }
+.progress-track {
+  width: 100%;
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--acts-royal), var(--acts-sky));
+}
+.excel-wrap {
+  max-height: 68vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+.excel-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.excel-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--acts-royal);
+  color: #ffffff;
+  font-weight: 600;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid #1e3a8a;
+  white-space: nowrap;
+}
+.excel-grid tbody td {
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.55rem;
+  vertical-align: top;
+}
+.excel-grid tbody tr:nth-child(even) { background: #f8fafc; }
+.excel-grid tbody tr.row-complied { background: #f0fdf4; }
+.excel-grid tbody tr.row-not-complied { background: #fef2f2; }
+.excel-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
