@@ -94,13 +94,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `CryptoService` (AES-256-GCM secret encryption & `SHA-256` token digests), `TotpService` (160-bit Base32 secret generation, RFC 6238 SHA-1 verification with atomic `last_used_time_slice` replay guard, and 8 Argon2id recovery codes), and pure-PHP `QrSvgRenderer` for offline QR generation.
 
 **Acceptance criteria:**
-- [ ] Matches RFC 6238 SHA-1 6-digit test vectors, encrypts 160-bit TOTP secrets with `AES-256-GCM`, and renders self-contained `<svg>` QR codes with zero external URLs.
-- [ ] Blocks replaying a 6-digit code within the same `30s` slice via atomic `last_used_time_slice` updates.
-- [ ] Generates 8 Argon2id-hashed recovery backup codes and burns each code upon single use.
+- [x] Matches RFC 6238 SHA-1 6-digit test vectors, encrypts 160-bit TOTP secrets with `AES-256-GCM`, and renders self-contained `<svg>` QR codes with zero external URLs.
+- [x] Blocks replaying a 6-digit code within the same `30s` slice via atomic `last_used_time_slice` updates.
+- [x] Generates 8 Argon2id-hashed recovery backup codes and burns each code upon single use.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter TotpCryptoTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter TotpCryptoTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 2
 
