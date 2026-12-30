@@ -102,7 +102,7 @@ final class GovernanceController
             . '</div>';
 
         $tableHtml = $progRows !== ''
-            ? '<table class="table table-sm align-middle"><thead><tr><th>Program</th><th>Stage</th><th>Overall %</th><th>Per-Area Compliance %</th><th>Actions</th></tr></thead><tbody>' . $progRows . '</tbody></table>'
+            ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>Stage</th><th>Overall %</th><th>Per-Area Compliance %</th><th>Actions</th></tr></thead><tbody>' . $progRows . '</tbody></table></div>'
             : '<div class="alert alert-warn">No program applications yet. <a href="/applications">Create a Program Application</a> to begin tracking.</div>';
 
         $body = '<div class="card"><h1>GP &amp; GR Compliance Progress Dashboard</h1>'
@@ -143,9 +143,9 @@ final class GovernanceController
 
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Step 1 — School Permits &amp; President Signatory',
+                'Step 1 — School Permits & President Signatory',
                 'Confirm your SEC registration, campus lease/title, LGU Certificate of Occupancy, and authorized signatory before filing.',
-                'Next Step: Programs &amp; Fees',
+                'Next Step: Programs & Fees',
                 '/applications'
             )
             . LayoutView::caseStepBar(0, 1)
@@ -264,7 +264,7 @@ final class GovernanceController
         $firstAppId = $apps !== [] ? (int) $apps[0]['application_id'] : 0;
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Step 2 — Program Applications &amp; CHED Fees',
+                'Step 2 — Program Applications & CHED Fees',
                 'Review your BSCS, BSEMC, and BSIS program applications, delivery modality, and Official Receipt payment status.',
                 'Next Step: CHED Checklist',
                 '/instrument' . ($firstAppId > 0 ? '?application_id=' . $firstAppId : '')

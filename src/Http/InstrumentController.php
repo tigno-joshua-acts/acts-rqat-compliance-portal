@@ -57,58 +57,84 @@ final class InstrumentController
             : '<span class="badge badge-err">Gate 4 Blocked (' . count($readiness['statutory_blockers']) . ' Statutory Blockers, ' . count($readiness['cmo_deficiencies']) . ' CMO Deficiencies)</span>';
         $advCount = count($readiness['qa_advisories']);
 
+        $opt = static function (string $val, string $label, string $current): string {
+            $sel = $val === $current ? ' selected' : '';
+            return '<option value="' . LayoutView::e($val) . '"' . $sel . '>' . $label . '</option>';
+        };
+
         $blockerHtml = '';
         foreach ($blockers as $b) {
             $eff = (string) $b['effective_status'];
+            $bCode = (string) $b['blocker_code'];
             $cls = $eff === 'CLEARED' ? 'badge-ok' : 'badge-err';
-            $blockerHtml .= '<tr><td><code>' . LayoutView::e((string) $b['blocker_code']) . '</code></td>'
+            $blockerHtml .= '<tr><td class="cell-nowrap"><code>' . LayoutView::e($bCode) . '</code></td>'
                 . '<td><strong>' . LayoutView::e((string) $b['blocker_name']) . '</strong><br><span class="muted">' . LayoutView::e((string) $b['rule_summary']) . '</span></td>'
-                . '<td><span class="badge ' . $cls . '">' . LayoutView::e($eff) . '</span></td>'
+                . '<td class="cell-nowrap"><span class="badge ' . $cls . '">' . LayoutView::e($eff) . '</span></td>'
                 . '<td><form method="post" action="/instrument/blocker" class="inline-form">'
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="application_id" value="' . $selectedId . '">'
-                . '<input type="hidden" name="blocker_code" value="' . LayoutView::e((string) $b['blocker_code']) . '">'
-                . '<select name="status"><option value="UNVERIFIED">Not Checked Yet (UNVERIFIED)</option><option value="CLEARED">Verified &amp; Ready (CLEARED)</option><option value="BLOCKED">Blocked / Missing (BLOCKED)</option></select>'
-                . '<input type="url" name="evidence_ref" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($b['evidence_ref'] ?? '')) . '">'
+                . '<input type="hidden" name="blocker_code" value="' . LayoutView::e($bCode) . '">'
+                . '<select name="status" aria-label="Status for ' . LayoutView::e($bCode) . '">'
+                . $opt('UNVERIFIED', 'Not Checked Yet (UNVERIFIED)', $eff)
+                . $opt('CLEARED', 'Verified &amp; Ready (CLEARED)', $eff)
+                . $opt('BLOCKED', 'Blocked / Missing (BLOCKED)', $eff)
+                . '</select>'
+                . '<input type="url" name="evidence_ref" aria-label="Evidence URL for ' . LayoutView::e($bCode) . '" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($b['evidence_ref'] ?? '')) . '">'
                 . '<button type="submit" class="btn btn-sm">Save</button></form></td></tr>';
         }
 
         $rowHtml = '';
         foreach ($rows as $r) {
             $effStatus = (string) $r['effective_status'];
+            $sev = (string) ($r['severity'] ?? 'NONE');
+            $secCode = (string) $r['section_code'];
             $badgeCls = $effStatus === 'COMPLIED' ? 'badge-ok' : ($effStatus === 'NOT_COMPLIED' ? 'badge-err' : 'badge-warn');
             $inheritTag = !empty($r['inheritance_note'])
                 ? '<br><span class="badge badge-neutral">' . LayoutView::e((string) $r['inheritance_note']) . '</span>'
                 : '';
             $rowTint = $effStatus === 'COMPLIED' ? 'row-complied' : ($effStatus === 'NOT_COMPLIED' ? 'row-not-complied' : '');
             $rowHtml .= '<tr class="' . $rowTint . '" data-part="' . LayoutView::e((string) $r['part_type']) . '" data-status="' . LayoutView::e($effStatus) . '">'
-                . '<td><code>' . LayoutView::e((string) $r['part_type']) . '</code><br><code>' . LayoutView::e((string) $r['section_code']) . '</code></td>'
+                . '<td class="cell-nowrap"><code>' . LayoutView::e((string) $r['part_type']) . '</code><br><code>' . LayoutView::e($secCode) . '</code></td>'
                 . '<td><strong>' . LayoutView::e((string) $r['title']) . '</strong><br><span class="muted">' . LayoutView::e((string) $r['governing_basis']) . '</span>' . $inheritTag . '</td>'
-                . '<td><code>' . LayoutView::e((string) ($r['pic_code'] ?? 'UNASSIGNED')) . '</code></td>'
-                . '<td><span class="badge ' . $badgeCls . '">' . LayoutView::e($effStatus) . '</span></td>'
+                . '<td class="cell-nowrap"><code>' . LayoutView::e((string) ($r['pic_code'] ?? 'UNASSIGNED')) . '</code></td>'
+                . '<td class="cell-nowrap"><span class="badge ' . $badgeCls . '">' . LayoutView::e($effStatus) . '</span></td>'
                 . '<td><form method="post" action="/instrument/row" class="inline-form">'
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="application_id" value="' . $selectedId . '">'
-                . '<input type="hidden" name="section_code" value="' . LayoutView::e((string) $r['section_code']) . '">'
-                . '<select name="status"><option value="PENDING">Not Checked (PENDING)</option><option value="COMPLIED">Complied / Ready (COMPLIED)</option><option value="NOT_COMPLIED">Needs Fix (NOT_COMPLIED)</option></select>'
-                . '<select name="severity"><option value="NONE">No Issue (NONE)</option><option value="CMO_DEFICIENCY">Required CHED Fix (CMO_DEFICIENCY)</option><option value="QA_ADVISORY">Optional QA Note (QA_ADVISORY)</option></select>'
-                . '<input type="url" name="drive_url" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($r['drive_url'] ?? '')) . '">'
-                . '<input type="text" name="evidence_notes" placeholder="Notes" value="' . LayoutView::e((string) ($r['evidence_notes'] ?? '')) . '">'
+                . '<input type="hidden" name="section_code" value="' . LayoutView::e($secCode) . '">'
+                . '<select name="status" aria-label="Status for ' . LayoutView::e($secCode) . '">'
+                . $opt('PENDING', 'Not Checked (PENDING)', $effStatus)
+                . $opt('COMPLIED', 'Complied / Ready (COMPLIED)', $effStatus)
+                . $opt('NOT_COMPLIED', 'Needs Fix (NOT_COMPLIED)', $effStatus)
+                . '</select>'
+                . '<select name="severity" aria-label="Severity for ' . LayoutView::e($secCode) . '">'
+                . $opt('NONE', 'No Issue (NONE)', $sev)
+                . $opt('CMO_DEFICIENCY', 'Required CHED Fix (CMO_DEFICIENCY)', $sev)
+                . $opt('QA_ADVISORY', 'Optional QA Note (QA_ADVISORY)', $sev)
+                . '</select>'
+                . '<input type="url" name="drive_url" aria-label="Drive URL for ' . LayoutView::e($secCode) . '" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($r['drive_url'] ?? '')) . '">'
+                . '<input type="text" name="evidence_notes" aria-label="Observations for ' . LayoutView::e($secCode) . '" placeholder="Notes" value="' . LayoutView::e((string) ($r['evidence_notes'] ?? '')) . '">'
                 . '<button type="submit" class="btn btn-sm">Update</button></form></td></tr>';
         }
 
         $suppHtml = '';
         foreach ($checks as $chk) {
-            $suppHtml .= '<tr><td><code>' . LayoutView::e((string) $chk['check_code']) . '</code></td>'
+            $chkCode = (string) $chk['check_code'];
+            $chkStatus = (string) $chk['status'];
+            $suppHtml .= '<tr><td class="cell-nowrap"><code>' . LayoutView::e($chkCode) . '</code></td>'
                 . '<td>' . LayoutView::e((string) $chk['label']) . '</td>'
-                . '<td><code>' . LayoutView::e((string) $chk['required_stage']) . '</code></td>'
-                . '<td><span class="badge badge-neutral">' . LayoutView::e((string) $chk['status']) . '</span></td>'
+                . '<td class="cell-nowrap"><code>' . LayoutView::e((string) $chk['required_stage']) . '</code></td>'
+                . '<td class="cell-nowrap"><span class="badge badge-neutral">' . LayoutView::e($chkStatus) . '</span></td>'
                 . '<td><form method="post" action="/instrument/supplemental" class="inline-form">'
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="application_id" value="' . $selectedId . '">'
-                . '<input type="hidden" name="check_code" value="' . LayoutView::e((string) $chk['check_code']) . '">'
-                . '<select name="status"><option value="PENDING">PENDING</option><option value="COMPLIED">COMPLIED</option><option value="NOT_COMPLIED">NOT_COMPLIED</option></select>'
-                . '<input type="url" name="evidence_ref" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($chk['evidence_ref'] ?? '')) . '">'
+                . '<input type="hidden" name="check_code" value="' . LayoutView::e($chkCode) . '">'
+                . '<select name="status" aria-label="Status for ' . LayoutView::e($chkCode) . '">'
+                . $opt('PENDING', 'Not Checked (PENDING)', $chkStatus)
+                . $opt('COMPLIED', 'Complied / Ready (COMPLIED)', $chkStatus)
+                . $opt('NOT_COMPLIED', 'Needs Fix (NOT_COMPLIED)', $chkStatus)
+                . '</select>'
+                . '<input type="url" name="evidence_ref" aria-label="Evidence URL for ' . LayoutView::e($chkCode) . '" placeholder="https://drive.google.com/..." value="' . LayoutView::e((string) ($chk['evidence_ref'] ?? '')) . '">'
                 . '<button type="submit" class="btn btn-sm">Save</button></form></td></tr>';
         }
 

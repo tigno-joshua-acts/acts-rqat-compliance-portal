@@ -64,9 +64,9 @@ final class CalculatorController
             : '';
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Step 4 — Faculty, Load &amp; Library Numbers',
+                'Step 4 — Faculty, Load & Library Numbers',
                 'Enter Dean/Chair experience, faculty loads (max 24u/30h), workstation counts, and CMO 22 library titles to check CHED thresholds.',
-                'Next Step: Upload &amp; Audit Files',
+                'Next Step: Upload & Audit Files',
                 '/vault'
             )
             . LayoutView::caseStepBar($applicationId, 4)

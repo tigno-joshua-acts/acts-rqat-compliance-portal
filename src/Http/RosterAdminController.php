@@ -91,7 +91,7 @@ final class RosterAdminController
 
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Committee Roster &amp; Officer Accounts',
+                'Committee Roster & Officer Accounts',
                 'View the 12 PIC deliverable assignments, dual-hat conflict protections, and issue zero-email activation or reset codes.',
                 'Next Step: School Permits',
                 '/institution'

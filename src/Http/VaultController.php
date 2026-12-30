@@ -71,7 +71,7 @@ final class VaultController
 
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Step 5 — Controlled Files &amp; Hygiene Check',
+                'Step 5 — Controlled Files & Hygiene Check',
                 'Register official documents, generate clean ACTS .docx templates, run zero-leak hygiene scans, and lock final read-only PDFs.',
                 'Next Step: Committee Approvals',
                 '/workflow'

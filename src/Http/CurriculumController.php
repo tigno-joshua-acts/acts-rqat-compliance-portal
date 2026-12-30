@@ -87,9 +87,9 @@ final class CurriculumController
             : '';
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Curriculum, Schedules &amp; Syllabi',
+                'Curriculum, Schedules & Syllabi',
                 'Add prospectus courses, check room/section capacity conflicts, and verify 4-year OBTL syllabi and OBE/IPR deliverables.',
-                'Next Step: Check Faculty &amp; Library Numbers',
+                'Next Step: Check Faculty & Library Numbers',
                 '/calculators' . ($applicationId > 0 ? '?application_id=' . $applicationId : '')
             )
             . LayoutView::caseStepBar($applicationId, 4)

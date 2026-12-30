@@ -92,11 +92,11 @@ final class MyTasksController
         $body = '<div class="card"><h1>My Assigned Deliverables &amp; Review Queue</h1>'
             . '<p class="muted">Track your CHED Evaluation Instrument items, CAPA deliverables, and documents awaiting committee review in one place.</p>'
             . '<h2>1. My CHED Instrument Items (' . ($picCodes !== [] ? LayoutView::e(implode(', ', $picCodes)) : 'No PIC Code Assigned') . ')</h2>'
-            . ($instRowsHtml !== '' ? '<table class="table table-sm"><thead><tr><th>Program</th><th>PIC</th><th>Requirement</th><th>Status</th><th>Action</th></tr></thead><tbody>' . $instRowsHtml . '</tbody></table>' : '<p class="muted">No pending instrument items for your PIC assignment.</p>')
+            . ($instRowsHtml !== '' ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>PIC</th><th>Requirement</th><th>Status</th><th>Action</th></tr></thead><tbody>' . $instRowsHtml . '</tbody></table></div>' : '<p class="muted">No pending instrument items for your PIC assignment.</p>')
             . '<h2 class="mt-4">2. My CAPA Remediation Deliverables</h2>'
-            . ($capaHtml !== '' ? '<table class="table table-sm"><thead><tr><th>Program</th><th>Code</th><th>Deliverable</th><th>Lifecycle</th><th>Action</th></tr></thead><tbody>' . $capaHtml . '</tbody></table>' : '<p class="muted">No pending CAPA findings assigned to you.</p>')
+            . ($capaHtml !== '' ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>Code</th><th>Deliverable</th><th>Lifecycle</th><th>Action</th></tr></thead><tbody>' . $capaHtml . '</tbody></table></div>' : '<p class="muted">No pending CAPA findings assigned to you.</p>')
             . '<h2 class="mt-4">3. Documents Ready for Committee Review</h2>'
-            . ($revHtml !== '' ? '<table class="table table-sm"><thead><tr><th>Program</th><th>Deliverable</th><th>Gate</th><th>Status</th><th>Action</th></tr></thead><tbody>' . $revHtml . '</tbody></table>' : '<p class="muted">No deliverables currently awaiting committee review.</p>')
+            . ($revHtml !== '' ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>Deliverable</th><th>Gate</th><th>Status</th><th>Action</th></tr></thead><tbody>' . $revHtml . '</tbody></table></div>' : '<p class="muted">No deliverables currently awaiting committee review.</p>')
             . '</div>';
 
         return LayoutView::render('My Tasks & Reviews', $body, $session);

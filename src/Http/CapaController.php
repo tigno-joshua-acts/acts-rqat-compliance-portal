@@ -72,7 +72,7 @@ final class CapaController
             : '';
         $body = $bannerHtml
             . LayoutView::screenGuide(
-                'Step 7 — Fix CHED Findings &amp; Export Packet',
+                'Step 7 — Fix CHED Findings & Export Packet',
                 'Log CHED-NCR findings, assign Lead PIC tasks, verify Google Drive Viewer links, run the Mock Walkthrough, and sign Gate C before exporting.',
                 'View Multi-Year GR Roadmap',
                 '/roadmap' . ($applicationId > 0 ? '?application_id=' . $applicationId : '')
@@ -119,7 +119,7 @@ final class CapaController
             . '<div><label for="mock_status">Mock Status</label><select id="mock_status" name="mock_status"><option value="PENDING">Not Checked (PENDING)</option><option value="COMPLIED">Complied / Ready (COMPLIED)</option><option value="NOT_COMPLIED">Needs Fix (NOT_COMPLIED)</option></select></div>'
             . '<div><button type="submit" class="btn">Add CAPA Finding</button></div>'
             . '</form>'
-            . ($findingRowsHtml !== '' ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Code</th><th>Citation</th><th>Directive</th><th>Lifecycle</th><th>Mock</th></tr></thead><tbody>' . $findingRowsHtml . '</tbody></table></div>' : '')
+            . ($findingRowsHtml !== '' ? '<div class="table-responsive mt-3"><table class="table table-sm table-hover align-middle"><thead><tr><th>Code</th><th>Citation</th><th>Directive</th><th>Lifecycle</th><th>Mock</th></tr></thead><tbody>' . $findingRowsHtml . '</tbody></table></div>' : '')
             . '</div>'
             . '<div class="card"><h2>3. Gate C Hardening &amp; Packet Export</h2>'
             . '<form method="post" action="/capa/gate-c" class="inline-form">'

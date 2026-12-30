@@ -4,3 +4,6 @@
 var/
 storage/
 *.log
+
+.stitch/
+.stitch.json
