@@ -1,254 +1,120 @@
-# Task List: ACTS RQAT Compliance Portal — Module 1 (`epic-1-governance-auth`)
+# Task List: ACTS RQAT Compliance Portal — Module 2 (`epic-2-ched-instrument`)
 
-Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\portal\spec\SPEC-epic-1-governance-auth.md`
+Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\portal\spec\SPEC-epic-2-ched-instrument.md`
 
 ---
 
-## Phase 1: Foundation, Migrations & Dual-Hat Roster (`RQAT-10`)
+## Phase 1: Schema, PSG Catalog & Instrument Core (`RQAT-13`, `RQAT-14`)
 
-### Task 1: Fast quality gate, env/PDO bootstrap, and zero-leak health probe
+### Task 1: Migration `002_epic2_ched_instrument.sql` and extensible `PsgCatalogService` (`RQAT-14`)
 
-**Description:** Create the untracked-secret environment template, `check-fast.ps1` quality gate (enforcing `php -l`, `declare(strict_types=1);`, floor guards, and per-file `rqat_engine.py audit`), PDO `utf8mb4` bootstrapper, zero-leak `/api/health.php`, and the `tests/run.php` test harness runner.
+**Description:** Create `002_epic2_ched_instrument.sql` (adding `psg_catalog`, `instrument_sections`, `application_instrument_rows`, `application_statutory_blockers`, and `application_supplemental_checks`) and implement `PsgCatalogService` to idempotently seed the `7` ACTS PSGs from `psg_catalog.json` and support creating/updating custom CHED PSGs without code changes.
 
 **Acceptance criteria:**
-- [x] `check-fast.ps1` validates `php -l`, `declare(strict_types=1);`, floor rules (zero `@` suppression, `mail()`, stubs), and per-file `rqat_engine.py audit` in `< 5s`, failing on a deliberate violation and passing on a clean control.
-- [x] `bootstrap.php` loads `~/secrets/rqat/.env.*` or untracked `portal/.env` and creates `utf8mb4` PDO connections with `PDO::ATTR_EMULATE_PREPARES => false`.
-- [x] `/api/health.php` returns generic `200 {"status":"ok"}` or zero-leak `503` without credentials, hostnames, or stack traces.
+- [x] `migrate.php --env=test` applies `002_epic2_ched_instrument.sql` idempotently with zero checksum drift.
+- [x] `PsgCatalogService` seeds all `7` PSGs (`BSCS`, `BSIS`, `BSEMC`, `BSTM`, `BSNEd`, `BSOA`, `BPA`) and allows adding/updating custom PSGs with `program_code`, `title`, `cmo_basis`, and `total_units`.
+- [x] `PsgCatalogTest` passes all assertions against `actscolleges_rqat_test`.
 
 **Verification:**
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter PsgCatalogTest`
 - [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-- [x] Test runner: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
 
-**Dependencies:** None
+**Dependencies:** Epic 1 (`7458a4c`)
 
 **Files likely touched:**
-- `portal/.env.example`
-- `portal/scripts/check-fast.ps1`
-- `portal/src/bootstrap.php`
-- `portal/public/api/health.php`
+- `portal/sql/migrations/002_epic2_ched_instrument.sql`
+- `portal/src/Domain/PsgCatalogService.php`
+- `portal/scripts/seed.php`
+- `portal/tests/Integration/PsgCatalogTest.php`
 - `portal/tests/run.php`
 
 **Estimated scope:** Medium (5 files)
 
 ---
 
-### Task 2: Idempotent migration runner and Epic 1 MySQL schema
+### Task 2: Part I/II row generator, `PIC-01`..`PIC-12` mapping, and Lead-vs.-Sibling inheritance (`RQAT-13`, `RQAT-14`)
 
-**Description:** Implement `scripts/migrate.php` with SHA-256 checksum drift detection and author `001_epic1_governance_and_auth.sql` defining all 14 Epic 1 tables in `actscolleges_rqat_*` (`utf8mb4_unicode_ci`).
+**Description:** Implement `InstrumentEngineService` methods to seed the `10` Part I and `12` Part II canonical sections from `ched_instrument_schema.json`, auto-generate all `22` checklist rows per application mapped to `PIC-01`..`PIC-12`, update row status/Drive URLs, and resolve 1-level Lead-vs.-Sibling Part I inheritance (`"Please refer to <Lead> tool"`).
 
 **Acceptance criteria:**
-- [x] `migrate.php --env=test` creates all 14 Epic 1 tables in `actscolleges_rqat_test` (`utf8mb4_unicode_ci`) and records SHA-256 checksums in `schema_migrations`.
-- [x] Repeat execution applies `0` migrations cleanly while any checksum mismatch raises a non-zero drift error.
-- [x] Foreign keys prevent deleting `officers` rows referenced by role assignments or security audit records.
+- [ ] Generating instrument rows for an application creates `10` Part I rows (`APPLICATION`..`PAYMENT`) and `12` Part II rows (`ADMINISTRATION`..`IPR_POLICY`) with PIC assignments.
+- [ ] Assigning a Lead application causes sibling Part I rows to resolve `"Please refer to <Lead> tool"` while preserving per-application Drive URLs; self-parenting or 2-hop chains are rejected.
+- [ ] Updating a Lead Part I row status/evidence propagates to non-overridden siblings.
 
 **Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter MigrationTest`
-- [x] Repeat check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\migrate.php --env=test` (twice)
+- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentPartInheritanceTest`
+- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
-- `portal/scripts/migrate.php`
-- `portal/sql/migrations/001_epic1_governance_and_auth.sql`
-- `portal/tests/Integration/MigrationTest.php`
+- `portal/src/Domain/InstrumentEngineService.php`
+- `portal/tests/Integration/InstrumentPartInheritanceTest.php`
+- `portal/tests/run.php`
 
 **Estimated scope:** Small (3 files)
 
 ---
 
-### Task 3: Multi-institute roster, dual-hat matrix, and bootstrap admin seeder (`RQAT-10`)
+### Checkpoint: After Tasks 1–2 (Schema, Catalog & Inheritance)
+- [ ] `check-fast.ps1` passes with `0` findings
+- [ ] `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
 
-**Description:** Build `RosterRepository` and idempotent `scripts/seed.php` loading `IICT` & `IMPS`, all 18 ACTS officers, 12 PIC deliverable mappings, committee roles, and `dual_hat_conflict_keys` from `acts_profile.json`, plus one-time CLI bootstrap activation for `TIGNO, JOSHUA`.
+---
+
+## Phase 2: Statutory Blockers, Overlays & Web UI (`RQAT-15`, `RQAT-16`)
+
+### Task 3: `SB-01`..`SB-07` blockers, `STATUTORY_BLOCKER`/`CMO_DEFICIENCY`/`QA_ADVISORY` split, and SAS/Practicum overlays (`RQAT-15`, `RQAT-16`)
+
+**Description:** Extend `InstrumentEngineService` with per-application `SB-01`..`SB-07` statutory blocker tracking (auto-syncing `SB-01`..`SB-03` from Epic 1 `institution_profile` / `statutory_permits`), `STATUTORY_BLOCKER` / `CMO_DEFICIENCY` / `QA_ADVISORY` readiness evaluation, and stage-aware SAS (`RA 10173`, `RA 11313`, `RA 11036`, `9:00 PM` clinic) and Practicum (`CMO 104 s. 2017`) overlays.
 
 **Acceptance criteria:**
-- [x] `seed.php` idempotently populates `IICT` & `IMPS`, 18 ACTS officers, 12 PIC deliverable mappings, committee roles, and `dual_hat_conflict_keys` from `acts_profile.json`.
-- [x] Supports multi-role officers without duplicate officer rows and exposes dual-hat conflict keys for downstream anti-self-review routing.
-- [x] Prints a single-use 48h CLI activation token/URL for bootstrap `MIS_ADMIN` (`TIGNO, JOSHUA`) storing only `SHA-256(token)` with zero hardcoded passwords.
+- [ ] `SB-01`..`SB-07` are tracked per application, `SB-01`..`SB-03` reflect live Epic 1 permit/provisional status, and any non-cleared `SB-01`..`SB-07` sets `gate4_eligible = false`.
+- [ ] `QA_ADVISORY` items (`>= 15%` seating, `>= 50 Mbps`) are reported separately and never block `gate4_eligible`.
+- [ ] SAS (`RA 10173`, `RA 11313`, `RA 11036`, `9:00 PM` clinic/Dental/Hospital MOAs) and Practicum (`GP` `2-3` LOIs + IAB Charter vs. `GR` notarized MOAs + student group accident insurance) sub-checks flag `CMO_DEFICIENCY` when incomplete.
 
 **Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter RosterSeedTest`
-- [x] Runtime check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\seed.php --env=test`
+- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentBlockersOverlaysTest`
+- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 2
 
 **Files likely touched:**
-- `portal/src/Domain/RosterRepository.php`
-- `portal/scripts/seed.php`
-- `portal/tests/Integration/RosterSeedTest.php`
+- `portal/src/Domain/InstrumentEngineService.php`
+- `portal/tests/Integration/InstrumentBlockersOverlaysTest.php`
 - `portal/tests/run.php`
 
-**Estimated scope:** Medium (4 files)
+**Estimated scope:** Small (3 files)
 
 ---
 
-### Checkpoint: After Tasks 1–3 (Foundation & Roster)
-- [x] `check-fast.ps1` passes with `0` syntax, floor, or Silent-QA findings
-- [x] `migrate.php --env=test` and `seed.php --env=test` run idempotently and Tasks 1–3 tests pass
+### Task 4: `InstrumentController` (`/instrument`, `/psg-catalog` SSR UI) + Live HTTP E2E & Dev Seed (`RQAT-13`–`RQAT-16`)
 
----
-
-## Phase 2: Zero-Email Auth, Mandatory RFC 6238 TOTP & Server-Side RBAC (`RQAT-41`, `RQAT-42`, `RQAT-43`)
-
-### Task 4: RFC 6238 TOTP engine, AES-256-GCM crypto, and offline SVG QR renderer (`RQAT-42`)
-
-**Description:** Implement `CryptoService` (AES-256-GCM secret encryption & `SHA-256` token digests), `TotpService` (160-bit Base32 secret generation, RFC 6238 SHA-1 verification with atomic `last_used_time_slice` replay guard, and 8 Argon2id recovery codes), and pure-PHP `QrSvgRenderer` for offline QR generation.
+**Description:** Implement `InstrumentController` serving `/instrument` (Part I/II rows, Lead/Sibling inheritance view, `SB-01`..`SB-07` blocker panel, SAS/Practicum sub-checks) and `/psg-catalog` (7-PSG directory + step-up custom PSG form), wire routes into `public/index.php` and `LayoutView` navigation, add `InstrumentHttpTest`, and migrate/seed `actscolleges_rqat_dev`.
 
 **Acceptance criteria:**
-- [x] Matches RFC 6238 SHA-1 6-digit test vectors, encrypts 160-bit TOTP secrets with `AES-256-GCM`, and renders self-contained `<svg>` QR codes with zero external URLs.
-- [x] Blocks replaying a 6-digit code within the same `30s` slice via atomic `last_used_time_slice` updates.
-- [x] Generates 8 Argon2id-hashed recovery backup codes and burns each code upon single use.
+- [ ] `/instrument` and `/psg-catalog` render under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403` on mutations), and 5-min step-up on custom PSG creation.
+- [ ] Live HTTP E2E verifies checklist update, Lead/Sibling inheritance display, blocker evaluation, and custom PSG creation.
+- [ ] `check-fast.ps1`, `migrate.php --env=dev`, `seed.php --env=dev`, and full `tests/run.php` pass with `0` failures.
 
 **Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter TotpCryptoTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [ ] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
+- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
-**Dependencies:** Task 2
-
-**Files likely touched:**
-- `portal/src/Security/CryptoService.php`
-- `portal/src/Security/TotpService.php`
-- `portal/src/Security/QrSvgRenderer.php`
-- `portal/tests/Integration/TotpCryptoTest.php`
-
-**Estimated scope:** Medium (4 files)
-
----
-
-### Task 5: Zero-email invite activation, Argon2id login, rate limiter, and password recovery (`RQAT-41`)
-
-**Description:** Implement MySQL-backed `RateLimiter` and `AuthService` covering invite-only activation (`48h` one-time token + password `>= 12` chars + live TOTP verification), Argon2id login with anti-enumeration errors, zero-email password recovery, and deactivation/handover revocation.
-
-**Acceptance criteria:**
-- [x] Blocks public registration and expired/reused activation tokens, requiring password (`>= 12` chars, Argon2id) plus live TOTP verification during activation with zero outbound emails.
-- [x] Enforces `<= 10` failed login/recovery attempts per 15 minutes (`429`) per `login_id` and IP with identical generic error responses.
-- [x] Completes zero-email password reset (TOTP + 1 recovery code OR admin 15m reset token) and revokes active sessions on reset or deactivation while preserving officer records.
-
-**Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter AuthLifecycleTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 3, Task 4
+**Dependencies:** Task 3
 
 **Files likely touched:**
-- `portal/src/Security/RateLimiter.php`
-- `portal/src/Security/AuthService.php`
-- `portal/tests/Integration/AuthLifecycleTest.php`
-
-**Estimated scope:** Medium (3 files)
-
----
-
-### Task 6: Hardened sessions, CSRF, 5-minute step-up, and server-side RBAC guards (`RQAT-43`)
-
-**Description:** Implement `SessionManager` (server-validated `auth_sessions`, `30m` idle / `8h` absolute expiry, `HttpOnly`/`SameSite=Lax`/`Secure` cookie flags, `step_up_verified_at`) and `HttpGuard` (CSP/security headers, `hash_equals` CSRF check, 8-role RBAC guard, and 5-minute step-up enforcement).
-
-**Acceptance criteria:**
-- [x] Enforces `30m` idle / `8h` absolute server-validated sessions (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS), CSRF validation on mutations, and `CSP: default-src 'self'` headers.
-- [x] Enforces least-privilege permissions across all 8 roles (`403` on unauthorized or `MOCK_EVALUATOR_READONLY` mutations) and binds actions strictly to server-authenticated `officer_id`.
-- [x] Requires `step_up_verified_at <= 300s` (`403 STEP_UP_REQUIRED`) for invite/reset issuance, TOTP reset, role edits, and signatory updates.
-
-**Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter SessionRbacTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 5
-
-**Files likely touched:**
-- `portal/src/Security/SessionManager.php`
-- `portal/src/Security/HttpGuard.php`
-- `portal/tests/Integration/SessionRbacTest.php`
-- `portal/tests/run.php`
-
-**Estimated scope:** Medium (4 files)
-
----
-
-### Checkpoint: After Tasks 4–6 (Zero-Email Auth, TOTP & RBAC)
-- [x] Full `tests/run.php` suite passes all auth, TOTP replay, rate-limit `429`, CSRF `403`, step-up `403`, and 8-role RBAC tests
-- [x] Zero `mail()` or SMTP dependencies exist anywhere in `portal/`
-
----
-
-## Phase 3: Institutional Governance Domain & Server-Rendered Web UI (`RQAT-9`, `RQAT-11`, `RQAT-12`)
-
-### Task 7: Statutory permits, signatory, modality guardrails, and CHED fee/bond services (`RQAT-9`, `RQAT-11`, `RQAT-12`)
-
-**Description:** Implement `InstitutionGovernanceService` (SEC, Campus Tenure, LGU Educational Occupancy Permit rejecting provisional letters, FSIC/Sanitary, and single BOT President signatory) and `ApplicationIntakeService` (GP/GR applications, Lead-vs.-Sibling Part I, `BLENDED`/`ODEL` modality guardrails, and `PHP 8k`/`15k`/`30k`/`100k` fee & bond deadline tracker).
-
-**Acceptance criteria:**
-- [x] Flags missing, expired, or provisional permits (hard-rejecting provisional LGU occupancy letters) as `STATUTORY_BLOCKER` and binds one BOT-certified President signatory.
-- [x] Enforces `BLENDED <= 50%` online + onsite Lab/Shop/OJT + `>= 1 month` CHEDRO notice (`CMO 04 s. 2023`) and hard-blocks startup `GP` `ODEL` (`>= 51%`, `CMO 12 s. 2025`) lacking residential `GR`/`COPC`.
-- [x] Tracks `PHP 8,000` application fee, `PHP 15,000`/`30,000` inspection fee, `PHP 100,000` School Bond coverage, and hard deadlines feeding Gate 4 hold readiness.
-
-**Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter GovernanceIntakeTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 3, Task 6
-
-**Files likely touched:**
-- `portal/src/Domain/InstitutionGovernanceService.php`
-- `portal/src/Domain/ApplicationIntakeService.php`
-- `portal/tests/Integration/GovernanceIntakeTest.php`
-- `portal/tests/run.php`
-
-**Estimated scope:** Medium (4 files)
-
----
-
-### Task 8: Server-rendered Auth, TOTP QR activation, step-up, and recovery UI (`RQAT-41`–`RQAT-43`)
-
-**Description:** Build the front controller (`public/index.php`), offline institutional CSS/JS assets (`app.css`, `app.js`), `LayoutView`, and `AuthController` serving `/activate` (inline SVG QR + Base32 + recovery codes), `/login`, `/step-up`, `/recover`, and `/logout`.
-
-**Acceptance criteria:**
-- [x] Delivers working `/activate` (inline SVG QR + manual Base32 + one-time recovery codes), `/login`, `/step-up`, `/recover`, and `/logout` flows.
-- [x] Auto-escapes all output under `CSP: default-src 'self'` with zero external CDN/QR requests and zero `unsafe-eval`.
-- [x] Displays zero external quality-standard or clause wording across all templates and assets.
-
-**Verification:**
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-- [x] Manual/smoke check: Start `php -S 127.0.0.1:8080 -t c:\2026RQAT\portal\public` and verify `/login` and `/api/health.php` headers
-
-**Dependencies:** Task 6
-
-**Files likely touched:**
-- `portal/public/index.php`
-- `portal/public/assets/app.css`
-- `portal/public/assets/app.js`
+- `portal/src/Http/InstrumentController.php`
 - `portal/src/Http/LayoutView.php`
-- `portal/src/Http/AuthController.php`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Task 9: Roster, statutory profile, and application/fee UI plus live HTTP end-to-end verification (`RQAT-9`–`RQAT-12`)
-
-**Description:** Implement `RosterAdminController` (`/roster` dual-hat matrix + step-up one-time invite/reset/deactivation controls) and `GovernanceController` (`/institution` permits/signatory and `/applications` 7-PSG modality & fee/bond dashboard), wired into `index.php` and verified by `HttpEndToEndTest.php` against a live `php -S` server.
-
-**Acceptance criteria:**
-- [x] Renders role-guarded `/roster`, `/institution`, and `/applications` screens with step-up enforcement on admin mutations and copyable one-time invite/reset codes.
-- [x] `HttpEndToEndTest.php` exercises live HTTP `/api/health.php`, activation, TOTP login, CSRF/RBAC `403`s, step-up invite issuance, and startup-GP `ODEL` block.
-- [x] `check-fast.ps1`, `migrate.php --env=test`, `tests/run.php`, and per-file `rqat_engine.py audit` all exit `0`.
-
-**Verification:**
-- [x] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 7, Task 8
-
-**Files likely touched:**
-- `portal/src/Http/RosterAdminController.php`
-- `portal/src/Http/GovernanceController.php`
 - `portal/public/index.php`
-- `portal/tests/Integration/HttpEndToEndTest.php`
+- `portal/tests/Integration/InstrumentHttpTest.php`
 - `portal/tests/run.php`
 
 **Estimated scope:** Medium (5 files)
 
 ---
 
-### Checkpoint: After Tasks 7–9 (Module 1 Complete & Verified)
-- [x] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of unit, integration, and live HTTP E2E tests
-- [x] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
-- [x] `CONSTRAINTS.md` Measured ratchet updated with Task 1–9 baseline test and assertion counts
+### Checkpoint: After Tasks 3–4 (Module 2 Complete & Verified)
+- [ ] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1 + Module 2 tests
+- [ ] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
+- [ ] `CONSTRAINTS.md` Measured ratchet updated with Module 2 baseline test and assertion counts

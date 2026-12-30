@@ -135,6 +135,10 @@ if (!class_exists(Seeder::class, false)) {
                 $picStmt->execute([$pCode, $officerIds[$name], $ltr, json_encode($areas, JSON_THROW_ON_ERROR)]);
             }
 
+            if ($pdo->query("SHOW TABLES LIKE 'psg_catalog'")->fetchColumn() !== false) {
+                (new PsgCatalogService($pdo))->seedFromJson($psgCatalogPath);
+            }
+
             $bootstrapToken = null;
             $adminId = $officerIds['TIGNO, JOSHUA'];
             $activeAdminCreds = (int) $pdo->query(
