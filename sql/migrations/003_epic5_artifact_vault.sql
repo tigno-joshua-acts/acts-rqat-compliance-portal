@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS artifacts (
+    artifact_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    application_id BIGINT UNSIGNED NULL,
+    master_list_code ENUM('LST-001', 'LST-002', 'LST-003') NOT NULL,
+    artifact_class ENUM('maintained_doc', 'executed_legal_instrument', 'immutable_primary_record') NOT NULL,
+    doc_code VARCHAR(64) NOT NULL UNIQUE,
+    title VARCHAR(255) NOT NULL,
+    unit_code VARCHAR(32) NOT NULL DEFAULT 'QA',
+    doc_type VARCHAR(32) NOT NULL DEFAULT 'DOC',
+    retention_rule VARCHAR(128) NOT NULL,
+    counterparty VARCHAR(190) NULL,
+    effective_date DATE NULL,
+    expiry_date DATE NULL,
+    created_by_officer_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_art_app FOREIGN KEY (application_id) REFERENCES applications (application_id) ON DELETE SET NULL,
+    CONSTRAINT fk_art_off FOREIGN KEY (created_by_officer_id) REFERENCES officers (officer_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS artifact_revisions (
+    revision_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    artifact_id BIGINT UNSIGNED NOT NULL,
+    revision_no VARCHAR(16) NOT NULL,
+    status ENUM('DRAFT', 'HYGIENE_BLOCKED', 'HYGIENE_PASSED', 'RELEASED_PDF', 'OBSOLETE') NOT NULL DEFAULT 'DRAFT',
+    source_path VARCHAR(512) NOT NULL,
+    sha256_hash CHAR(64) NOT NULL,
+    file_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    pdf_path VARCHAR(512) NULL,
+    pdf_sha256 CHAR(64) NULL,
+    hygiene_report_json JSON NULL,
+    sign_off_date DATE NULL,
+    archived_at DATETIME NULL,
+    created_by_officer_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_art_rev (artifact_id, revision_no),
+    INDEX idx_rev_status (status, artifact_id),
+    CONSTRAINT fk_rev_art FOREIGN KEY (artifact_id) REFERENCES artifacts (artifact_id) ON DELETE CASCADE,
+    CONSTRAINT fk_rev_off FOREIGN KEY (created_by_officer_id) REFERENCES officers (officer_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
