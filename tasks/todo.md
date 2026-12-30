@@ -1,96 +1,52 @@
-# Task List: ACTS RQAT Compliance Portal — Module 3 (`epic-5-artifact-vault-hygiene`)
+# Task List: `epic-3-curriculum-obe` (`RQAT-3`)
 
-Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\portal\spec\SPEC-epic-5-artifact-vault-hygiene.md`
+## Task 1: Schema + Comparative CHED-vs.-HEI Curriculum Builder (`RQAT-17`)
+- **Description:** Add `004_epic3_curriculum_obe.sql` and `CurriculumService` to store semester prospectuses, separate institutional courses (`STP 1-8`), verify `36u` New GE, `8u` PATHFIT, `6u` NSTP, Peace/IP, `BSCS`/`BSIS`/`BSEMC` PSG rules + `70%`/`80%` OJT thresholds, and validate prerequisite/corequisite chains.
+- **Acceptance criteria:**
+  - [x] `004_epic3_curriculum_obe.sql` applies cleanly on `actscolleges_rqat_test` and `actscolleges_rqat_dev`.
+  - [x] `CurriculumService::evaluateCurriculum()` accurately verifies GE, PATHFIT, NSTP, Peace/IP, institutional exclusion, PSG clusters, and prereq/coreq chains.
+  - [x] `CurriculumValidationTest` passes (RED -> GREEN).
+- **Dependencies:** None
+- **Files likely touched:** `sql/migrations/004_epic3_curriculum_obe.sql`, `src/Domain/CurriculumService.php`, `tests/Unit/CurriculumValidationTest.php`
+- **Estimated scope:** Medium (3 files)
 
----
+## Task 2: `1:1`/`1:3` Contact-Hour & Master Classroom Utilization Calculator (`RQAT-18`)
+- **Description:** Implement `UtilizationService` to compute `1 Lec = 1 hr/wk` (`18 hrs/sem`) and `1 Lab = 3 hrs/wk` (`54 hrs/sem`), reject `PATHFIT` Lab or `3 Lec`, flag `< 5` hrs/wk on `2 Lec + 1 Lab`, detect room/time conflicts across `EXISTING` + `INCOMING` cohorts, and export CSV schedules.
+- **Acceptance criteria:**
+  - [x] `PATHFIT` with `lab_units > 0` or `lec_units >= 3` is rejected.
+  - [x] Courses below `(1 * Lec + 3 * Lab)` contact hrs/wk are flagged.
+  - [x] Overlapping room schedules and capacity overruns are detected; CSV export returns valid rows.
+  - [x] `ContactHourUtilizationTest` passes (RED -> GREEN).
+- **Dependencies:** Task 1
+- **Files likely touched:** `src/Domain/UtilizationService.php`, `tests/Unit/ContactHourUtilizationTest.php`
+- **Estimated scope:** Small (2 files)
 
-## Phase 1: Schema, Hygiene Scanner & Vault Core (`RQAT-25`–`RQAT-28`)
+## Checkpoint: After Tasks 1-2
+- [x] `check-fast.ps1` passes (`finding_count: 0`)
+- [x] `tests/run.php` passes with zero regressions
 
-### Task 1: Migration `003_epic5_artifact_vault.sql`, gitignored `storage/`, and `HygieneScannerService` (`RQAT-27`)
+## Task 3: 4-Year OBTLP Tracker, 6-Deliverable OBE/ISA & IPR Manual Builder (`RQAT-19`, `RQAT-20`)
+- **Description:** Implement `ObeIprService` for Course-to-PO (`I/P/D`) mapping, `Years 1-4` OBTLP completeness (with explicit rollout override), 6 program-specific OBE/ISA deliverables (blocking shared generic Assessment/CQI drafts across programs), and BOT-approved IPR Manual verification.
+- **Acceptance criteria:**
+  - [x] `GP` OBTLP evaluation requires `Years 1-4` complete, PO-mapped, rubric-backed, signed, and title-matched unless an explicit override note is logged.
+  - [x] Shared `drive_url` or `content_fingerprint` on `PROGRAM_ASSESSMENT_SYSTEM` or `PROGRAM_CQI_MANUAL` across programs is flagged.
+  - [x] IPR Manual checks BOT resolution, President signature, clean TOC, disclosure forms, and open-source/CC rules.
+  - [x] `ObtlObeIprTest` passes (RED -> GREEN).
+- **Dependencies:** Task 1
+- **Files likely touched:** `src/Domain/ObeIprService.php`, `tests/Unit/ObtlObeIprTest.php`
+- **Estimated scope:** Small (2 files)
 
-**Description:** Create `003_epic5_artifact_vault.sql` (`artifacts`, `artifact_revisions`), ignore `storage/` in `portal/.gitignore`, and implement `HygieneScannerService` invoking `rqat_engine.py audit` / `sanitize` and validating `%PDF-` + `> 0`-byte PDF files.
+## Task 4: `/curriculum` HTTP Controller, Routes, Nav Link & E2E Tests
+- **Description:** Wire `CurriculumController`, `/curriculum*` routes in `public/index.php`, primary nav link in `LayoutView.php`, and end-to-end HTTP tests in `CurriculumHttpTest`.
+- **Acceptance criteria:**
+  - [x] All `/curriculum*` GET/POST routes enforce auth, RBAC, and CSRF.
+  - [x] `CurriculumHttpTest` passes (RED -> GREEN).
+  - [x] `check-fast.ps1` (`finding_count: 0`), `migrate.php --env=dev`, and full `tests/run.php` pass.
+- **Dependencies:** Tasks 1-3
+- **Files likely touched:** `src/Http/CurriculumController.php`, `public/index.php`, `src/Http/LayoutView.php`, `tests/Integration/CurriculumHttpTest.php`, `CONSTRAINTS.md`
+- **Estimated scope:** Medium (5 files)
 
-**Acceptance criteria:**
-- [x] `migrate.php --env=test` applies `003_epic5_artifact_vault.sql` idempotently with zero checksum drift.
-- [x] `HygieneScannerService::scanFile()` blocks forbidden tokens (`HYGIENE_BLOCKED`) while passing clean English text (`advisory`, `comparison`, `provision`).
-- [x] `HygieneScannerService::assertValidPdf()` rejects 0-byte or non-`%PDF-` files.
-
-**Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter HygieneScannerTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Epic 2 (`7cf1998`)
-
-**Files likely touched:**
-- `portal/.gitignore`
-- `portal/sql/migrations/003_epic5_artifact_vault.sql`
-- `portal/src/Domain/HygieneScannerService.php`
-- `portal/tests/Integration/HygieneScannerTest.php`
-- `portal/tests/run.php`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Task 2: `ArtifactVaultService` (3-Class Registry, `FM-001`/`FM-002` `.docx` gen, PDF lock, `OBSOLETE` archiving) (`RQAT-25`, `RQAT-26`, `RQAT-28`)
-
-**Description:** Implement `ArtifactVaultService` covering `LST-001`–`LST-003` artifact registration with strict doc-code regex validation, Option-A `FM-001`/`FM-002` `.docx` generation via `rqat_engine.py sanitize` (enforcing `sign_off_date <= effective_date`), upload scanning, Read-Only PDF release locking, atomic `OBSOLETE` archiving of superseded revisions, and filtered `listActiveSubmissionArtifacts()`.
-
-**Acceptance criteria:**
-- [x] Enforces `ACTS-[UNIT]-[DOCTYPE]-[NNN]` for `maintained_doc` (`LST-001`) and `ACTS-YYYY-LTR/MEM/MOA-NNN` for `executed_legal_instrument` (`LST-002`), while accepting `immutable_primary_record` (`LST-003`).
-- [x] Generates clean `FM-001`/`FM-002` `.docx` files and rejects `sign_off_date > effective_date`.
-- [x] Blocks `releasePdf()` for `HYGIENE_BLOCKED` revisions, marks prior `RELEASED_PDF` revisions `OBSOLETE`, and excludes `DRAFT`/`HYGIENE_BLOCKED`/`OBSOLETE` from `listActiveSubmissionArtifacts()`.
-
-**Verification:**
-- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter ArtifactVaultHygieneTest`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 1
-
-**Files likely touched:**
-- `portal/src/Domain/ArtifactVaultService.php`
-- `portal/tests/Integration/ArtifactVaultHygieneTest.php`
-- `portal/tests/run.php`
-
-**Estimated scope:** Small (3 files)
-
----
-
-### Checkpoint: After Tasks 1–2 (Vault Core & Hygiene Gate)
-- [x] `check-fast.ps1` passes with `0` findings
-- [x] `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
-
----
-
-## Phase 2: Vault Web UI & Live E2E (`RQAT-25`–`RQAT-28`)
-
-### Task 3: `VaultController` (`/vault` SSR UI), `VaultHttpTest`, and `actscolleges_rqat_dev` migration (`RQAT-25`–`RQAT-28`)
-
-**Description:** Implement `VaultController` serving `/vault` (Master Lists `LST-001`–`LST-003`, `FM-001`/`FM-002` `.docx` generator form, file upload + hygiene status, and step-up PDF release lock), wire routes into `public/index.php` and `LayoutView`, add `VaultHttpTest`, and migrate `actscolleges_rqat_dev`.
-
-**Acceptance criteria:**
-- [x] `/vault` renders under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403`), and 5-min step-up on PDF release.
-- [x] Live HTTP E2E verifies registering an artifact, generating an `FM-001` `.docx`, blocking a forbidden-token upload, and releasing a Read-Only PDF.
-- [x] `check-fast.ps1`, `migrate.php --env=dev`, and full `tests/run.php` pass with `0` failures.
-
-**Verification:**
-- [x] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
-- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-
-**Dependencies:** Task 2
-
-**Files likely touched:**
-- `portal/src/Http/VaultController.php`
-- `portal/src/Http/LayoutView.php`
-- `portal/public/index.php`
-- `portal/tests/Integration/VaultHttpTest.php`
-- `portal/tests/run.php`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Checkpoint: After Task 3 (Module 3 Complete & Verified)
-- [x] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1–3 tests
-- [x] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
-- [x] `CONSTRAINTS.md` Measured ratchet updated with Module 3 baseline test and assertion counts
+## Checkpoint: Final (After Task 4)
+- [x] All unit and integration tests pass
+- [x] `check-fast.ps1` passes with `0` lint errors and `finding_count: 0`
+- [x] `CONSTRAINTS.md` test/assertion baseline updated and Jira `RQAT-3` (`RQAT-17`–`RQAT-20`) synced to `Done`

@@ -1,59 +1,38 @@
-# Implementation Plan: ACTS RQAT Compliance Portal — Module 3 (`epic-5-artifact-vault-hygiene`)
+# Implementation Plan: `epic-3-curriculum-obe` (`RQAT-3`)
 
-Source spec: `c:\2026RQAT\portal\spec\SPEC-epic-5-artifact-vault-hygiene.md` | Quality contract: `c:\2026RQAT\portal\CONSTRAINTS.md` | Jira Epic: `RQAT-5` (`RQAT-25`–`RQAT-28`)
+- **Spec:** [SPEC-epic-3-curriculum-obe.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-3-curriculum-obe.md)
+- **Jira:** `RQAT-3` (`RQAT-17`, `RQAT-18`, `RQAT-19`, `RQAT-20`)
 
----
+## Architecture & Components
 
-## Overview
+1. **Database Schema (`sql/migrations/004_epic3_curriculum_obe.sql`):**
+   - `curriculum_courses` (`application_id` FK `BIGINT UNSIGNED`, `year_level`, `semester`, `course_code`, `course_title`, `course_cluster`, `lec_units`, `lab_units`, `total_units`, `scheduled_contact_hours_wk`, `nstp_component`, `emc_track`, `prereq_codes`, `coreq_codes`, `is_institutional`, `created_by_officer_id`).
+   - `campus_rooms` (`room_code` UNIQUE, `room_type`, `capacity`).
+   - `room_schedules` (`application_id` FK, `course_id` FK, `room_id` FK, `section_code`, `cohort_type`, `day_of_week`, `start_time`, `end_time`, `signed_by`).
+   - `curriculum_po_maps` (`application_id` FK, `course_id` FK, `po_code`, `level` `I|P|D`).
+   - `obtl_syllabi` (`application_id` FK, `course_id` FK UNIQUE, `po_mapped`, `performance_indicators_aligned`, `rubrics_attached`, `prepared_by_name`, `prepared_by_signed`, `content_matches_title`, `drive_url`, `regional_rollout_override_note`).
+   - `obe_isa_deliverables` (`application_id` FK, `deliverable_code`, `status`, `drive_url`, `content_fingerprint`, `cqi_calendar_present`, `linked_assessment_deliverable_id`).
+   - `ipr_manual_records` (`application_id` FK UNIQUE, `bot_resolution_no`, `president_signed`, `toc_clean`, `disclosure_forms_attached`, `open_source_cc_rules_present`, `drive_url`).
 
-Module 3 (`epic-5-artifact-vault-hygiene`) delivers the **3-Class Artifact Vault & Silent-QA Hygiene Gate** on top of Module 1's auth/RBAC/application spine. It adds `003_epic5_artifact_vault.sql`, `HygieneScannerService` (reusing `rqat_engine.py` `audit`/`sanitize` and validating `%PDF-` headers), `ArtifactVaultService` (`LST-001`–`LST-003` Master Lists, `FM-001`/`FM-002` `.docx` generation, `HYGIENE_BLOCKED` gating, Read-Only PDF locking, and atomic `OBSOLETE` archiving), and `VaultController` SSR UI under `CSP: default-src 'self'`.
+2. **Domain Services (`src/Domain/`):**
+   - `CurriculumService`: prospectus CRUD, institutional course separation, GE/PATHFIT/NSTP/Peace-IP/PSG unit & track checks, OJT threshold check (`70%`/`80%`), and prerequisite/corequisite chain validation.
+   - `UtilizationService`: `1:1`/`1:3` contact-hour math, `PATHFIT` encoding guard, room/section schedule conflict & capacity checks, weekly utilization %, and CSV export.
+   - `ObeIprService`: Course-to-PO `I/P/D` mapping, 4-year OBTLP completeness & mismatch checks, 6-deliverable OBE/ISA auto-initialization + anti-shared-draft check, and BOT-approved IPR Manual verification.
 
----
+3. **HTTP Layer (`src/Http/CurriculumController.php`, `public/index.php`, `src/Http/LayoutView.php`):**
+   - Server-rendered CSP-safe views under `/curriculum` with RBAC + CSRF enforcement on all mutations.
 
-## Dependency Graph & Architecture Decisions
+## Implementation Order & Checkpoints
 
-```text
-Task 1: Migration 003 + storage/ .gitignore + HygieneScannerService (RQAT-27)
-  │
-  ▼
-Task 2: ArtifactVaultService — 3-Class Registry, FM-001/002 Gen, PDF Lock & OBSOLETE (RQAT-25, 26, 28)
-  │
-  ▼
-Task 3: VaultController (/vault SSR UI) + Live HTTP E2E & Dev Migration (RQAT-25–RQAT-28)
-```
+1. **Task 1 (`RQAT-17`):** Migration `004_epic3_curriculum_obe.sql` + `CurriculumService` + `CurriculumValidationTest`.
+2. **Task 2 (`RQAT-18`):** `UtilizationService` + `ContactHourUtilizationTest`.
+3. **Checkpoint 1:** Run `check-fast.ps1` + `tests/run.php`.
+4. **Task 3 (`RQAT-19` & `RQAT-20`):** `ObeIprService` + `ObtlObeIprTest`.
+5. **Task 4 (HTTP + E2E):** `CurriculumController`, routes in `public/index.php`, nav link in `LayoutView.php`, and `CurriculumHttpTest`.
+6. **Checkpoint 2 (Final):** Run `check-fast.ps1`, `migrate.php --env=dev`, `tests/run.php`, update `CONSTRAINTS.md` baseline, and sync Jira `RQAT-3` (`RQAT-17`–`RQAT-20`).
 
-### Key Architecture Decisions
-- **Single Hygiene Source of Truth:** `HygieneScannerService` invokes `c:\2026RQAT\.agents\skills\rqat-artifact-and-audit-engine\scripts\rqat_engine.py` via `proc_open` so forbidden tokens and Option-A `.docx` sanitization never drift between CLI and portal.
-- **Randomized Disk Filenames Outside Webroot:** Vault files live in gitignored `portal/storage/vault/` using `bin2hex(random_bytes(16))` filenames so user-supplied filenames or codes cannot traverse directories.
-- **Atomic PDF Release & `OBSOLETE` Archiving:** `releasePdf()` runs inside a DB transaction, rejecting any revision that is not `HYGIENE_PASSED` or lacks a valid `%PDF-` non-zero file, then marks prior `RELEASED_PDF` revisions of the same artifact `OBSOLETE`.
+## Risks & Mitigations
 
----
-
-## Task List
-
-### Phase 1: Schema, Hygiene Scanner & Vault Core (`RQAT-25`–`RQAT-28`)
-- [x] Task 1: Migration `003_epic5_artifact_vault.sql`, gitignored `storage/`, and `HygieneScannerService` (`RQAT-27`)
-- [x] Task 2: `ArtifactVaultService` (3-Class Registry, `FM-001`/`FM-002` `.docx` gen, PDF lock, `OBSOLETE` archiving) (`RQAT-25`, `RQAT-26`, `RQAT-28`)
-
-### Checkpoint: Vault Core & Hygiene Gate
-- [x] `check-fast.ps1`, `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
-
-### Phase 2: Vault Web UI & Live E2E (`RQAT-25`–`RQAT-28`)
-- [x] Task 3: `VaultController` (`/vault` SSR UI), `VaultHttpTest`, and `actscolleges_rqat_dev` migration (`RQAT-25`–`RQAT-28`)
-
-### Checkpoint: Complete (Module 3)
-- [x] `check-fast.ps1` (`0` hygiene findings), `migrate.php --env=test`, and full `tests/run.php` suite pass 100%, with `CONSTRAINTS.md` ratchet updated
-
----
-
-## Risks and Mitigations
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Path traversal via uploaded filename or `doc_code` | High | Store files under `storage/vault/` with random hex names; validate `doc_code` with strict regex |
-| `HYGIENE_BLOCKED` or 0-byte PDF promoted to `RELEASED_PDF` | High | Enforce `HYGIENE_PASSED` + `%PDF-` + `filesize > 0` inside `ArtifactVaultService::releasePdf()` |
-| `OBSOLETE` revisions appearing in CHED index | High | Filter `listActiveSubmissionArtifacts()` strictly on `r.status = 'RELEASED_PDF'` |
-
-## Open Questions
-
-None.
+- **FK Type Mismatch:** Always match `BIGINT UNSIGNED` to `applications(application_id)` and `officers(officer_id)`.
+- **Hygiene Leaks:** Never use forbidden literal strings in PHP/SQL/test files; verify with `check-fast.ps1` after each slice.
+- **Scope Creep:** Keep syllabus OCR/parsing and Epic 4 faculty/library/lab ratios out of Epic 3.

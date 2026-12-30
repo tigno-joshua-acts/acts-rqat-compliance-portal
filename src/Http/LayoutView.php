@@ -29,6 +29,7 @@ final class LayoutView
                 . '<a href="/roster">Roster &amp; Accounts</a>'
                 . '<a href="/applications">Applications &amp; Fees</a>'
                 . '<a href="/instrument">CHED Instrument</a>'
+                . '<a href="/curriculum">Curriculum &amp; OBE</a>'
                 . '<a href="/psg-catalog">PSG Catalog</a>'
                 . '<a href="/vault">Artifact Vault</a>'
                 . $stepBadge

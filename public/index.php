@@ -55,6 +55,10 @@ try {
     $govCtrl = new GovernanceController($gov, $intake, $roster);
     $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake);
     $vaultCtrl = new VaultController($vaultService, $intake);
+    $currSvc = new App\Domain\CurriculumService($pdo);
+    $utilSvc = new App\Domain\UtilizationService($pdo);
+    $obeIprSvc = new App\Domain\ObeIprService($pdo);
+    $currCtrl = new App\Http\CurriculumController($currSvc, $utilSvc, $obeIprSvc, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -189,6 +193,20 @@ try {
         $send($vaultCtrl->handleUpload($session, $_POST, $_FILES));
     } elseif ($uriPath === '/vault/release' && $method === 'POST') {
         $send($vaultCtrl->handleRelease($session, $_POST, $_FILES));
+    } elseif ($uriPath === '/curriculum' && $method === 'GET') {
+        echo $currCtrl->showWorkspace($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/curriculum/courses' && $method === 'POST') {
+        $send($currCtrl->handleCoursePost($session, $_POST));
+    } elseif ($uriPath === '/curriculum/utilization' && $method === 'POST') {
+        $send($currCtrl->handleUtilizationPost($session, $_POST));
+    } elseif ($uriPath === '/curriculum/utilization/export' && $method === 'GET') {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="room-utilization.csv"');
+        echo $currCtrl->exportUtilizationCsv((int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/curriculum/obtl' && $method === 'POST') {
+        $send($currCtrl->handleObtlPost($session, $_POST));
+    } elseif ($uriPath === '/curriculum/obe-ipr' && $method === 'POST') {
+        $send($currCtrl->handleObeIprPost($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
