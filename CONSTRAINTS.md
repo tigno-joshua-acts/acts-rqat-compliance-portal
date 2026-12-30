@@ -28,8 +28,8 @@ Last reviewed: 2026-12-30 by @tigno.joshua
 
 | Metric | Today | Direction |
 |---|---|---|
-| Passing integration tests (`tests/run.php`) | 0 (pre-Task 1) | must not fall once Task 1 lands |
-| Total test assertions | 0 (pre-Task 1) | must not fall once Task 1 lands |
+| Passing integration tests (`tests/run.php`) | 9 (Module 1 baseline) | must not fall |
+| Total test assertions | 147 (Module 1 baseline) | must not fall |
 
 ## Exceptions
 

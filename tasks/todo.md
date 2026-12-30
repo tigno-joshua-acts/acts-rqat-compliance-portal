@@ -227,13 +227,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `RosterAdminController` (`/roster` dual-hat matrix + step-up one-time invite/reset/deactivation controls) and `GovernanceController` (`/institution` permits/signatory and `/applications` 7-PSG modality & fee/bond dashboard), wired into `index.php` and verified by `HttpEndToEndTest.php` against a live `php -S` server.
 
 **Acceptance criteria:**
-- [ ] Renders role-guarded `/roster`, `/institution`, and `/applications` screens with step-up enforcement on admin mutations and copyable one-time invite/reset codes.
-- [ ] `HttpEndToEndTest.php` exercises live HTTP `/api/health.php`, activation, TOTP login, CSRF/RBAC `403`s, step-up invite issuance, and startup-GP `ODEL` block.
-- [ ] `check-fast.ps1`, `migrate.php --env=test`, `tests/run.php`, and per-file `rqat_engine.py audit` all exit `0`.
+- [x] Renders role-guarded `/roster`, `/institution`, and `/applications` screens with step-up enforcement on admin mutations and copyable one-time invite/reset codes.
+- [x] `HttpEndToEndTest.php` exercises live HTTP `/api/health.php`, activation, TOTP login, CSRF/RBAC `403`s, step-up invite issuance, and startup-GP `ODEL` block.
+- [x] `check-fast.ps1`, `migrate.php --env=test`, `tests/run.php`, and per-file `rqat_engine.py audit` all exit `0`.
 
 **Verification:**
-- [ ] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 7, Task 8
 
@@ -249,6 +249,6 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 7–9 (Module 1 Complete & Verified)
-- [ ] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of unit, integration, and live HTTP E2E tests
-- [ ] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
-- [ ] `CONSTRAINTS.md` Measured ratchet updated with Task 1–9 baseline test and assertion counts
+- [x] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of unit, integration, and live HTTP E2E tests
+- [x] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
+- [x] `CONSTRAINTS.md` Measured ratchet updated with Task 1–9 baseline test and assertion counts
