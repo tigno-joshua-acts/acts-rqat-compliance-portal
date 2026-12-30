@@ -46,13 +46,17 @@ final class LayoutView
 
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            . '<title>' . self::e($title) . ' — ACTS RQAT Compliance Portal</title>'
+            . '<title>' . self::e($title) . ' — ACTS Colleges RQAT Compliance Portal</title>'
+            . '<link rel="icon" type="image/png" href="/assets/acts-seal.png">'
             . '<link rel="stylesheet" href="/assets/app.css">'
             . '</head><body>'
-            . '<header class="topbar"><div><div class="topbar-brand">ACTS RQAT Compliance Portal</div>'
-            . '<div class="topbar-sub">CHED MORPHE (CMO No. 40, s. 2008) &amp; IQAA (CMO No. 46, s. 2012)</div></div>'
+            . '<header class="topbar"><div class="brand-lockup">'
+            . '<img src="/assets/acts-seal.png" alt="Asian Christian Technological School and Colleges, Inc. Official Seal" class="brand-seal" width="44" height="44">'
+            . '<div><div class="topbar-brand">Asian Christian Technological School and Colleges, Inc.</div>'
+            . '<div class="topbar-sub">ACTS Colleges (Est. 2008) — RQAT Compliance Portal</div></div></div>'
             . $nav . '</header>'
             . '<main class="container">' . $bodyHtml . '</main>'
+            . '<footer class="portal-footer">Asian Christian Technological School and Colleges, Inc. (Est. 2008) &bull; CHED MORPHE &amp; IQAA Compliance Portal</footer>'
             . '<script type="module" src="/assets/app.js"></script>'
             . '</body></html>';
     }

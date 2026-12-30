@@ -28,8 +28,8 @@ Last reviewed: 2026-12-30 by @tigno.joshua
 
 | Metric | Today | Direction |
 |---|---|---|
-| Passing integration tests (`tests/run.php`) | 31 (Module 8 / Epic 7 final baseline) | must not fall |
-| Total test assertions | 407 (Module 8 / Epic 7 final baseline) | must not fall |
+| Passing integration tests (`tests/run.php`) | 32 (Epic 9.1–9.2 branding baseline) | must not fall |
+| Total test assertions | 415 (Epic 9.1–9.2 branding baseline) | must not fall |
 
 ## Exceptions
 

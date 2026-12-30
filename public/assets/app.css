@@ -1,8 +1,11 @@
 :root {
-  --bg: #f4f6f9;
+  --bg: #f4f7fb;
   --surface: #ffffff;
-  --navy: #0f2744;
-  --navy-hover: #1a3b66;
+  --acts-royal: #004684;
+  --acts-royal-hover: #003566;
+  --acts-sky: #0088ce;
+  --navy: var(--acts-royal);
+  --navy-hover: var(--acts-royal-hover);
   --text: #0f172a;
   --muted: #475569;
   --border: #cbd5e1;
@@ -26,7 +29,8 @@ a { color: var(--navy); }
 :focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
 
 .topbar {
-  background: var(--navy);
+  background: var(--acts-royal);
+  border-bottom: 3px solid var(--acts-sky);
   color: #ffffff;
   padding: 0.85rem 1.5rem;
   display: flex;
@@ -35,8 +39,27 @@ a { color: var(--navy); }
   justify-content: space-between;
   gap: 1rem;
 }
+.brand-lockup { display: flex; align-items: center; gap: 0.75rem; }
+.brand-seal {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 2px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
 .topbar-brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.01em; }
-.topbar-sub { font-size: 0.8rem; color: #cbd5e1; }
+.topbar-sub { font-size: 0.8rem; color: #dbeafe; }
+.portal-footer {
+  max-width: 1120px;
+  margin: 0 auto 2rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
 .nav { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
 .nav a {
   color: #e2e8f0;
