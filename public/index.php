@@ -63,6 +63,9 @@ try {
     $loadInvSvc = new App\Domain\LoadInventoryService($pdo);
     $libLabSvc = new App\Domain\LibraryLabCalculatorService($pdo);
     $calcCtrl = new App\Http\CalculatorController($leadFacSvc, $loadInvSvc, $libLabSvc, $intake);
+    $wfSvc = new App\Domain\CommitteeWorkflowService($pdo);
+    $expSvc = new App\Domain\GovernanceExpiryService($pdo);
+    $wfCtrl = new App\Http\WorkflowController($wfSvc, $expSvc, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -219,6 +222,16 @@ try {
         $send($calcCtrl->handleFacultyPost($session, $_POST));
     } elseif ($uriPath === '/calculators/library-lab' && $method === 'POST') {
         $send($calcCtrl->handleLibraryLabPost($session, $_POST));
+    } elseif ($uriPath === '/workflow' && $method === 'GET') {
+        echo $wfCtrl->showWorkspace($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/workflow/items' && $method === 'POST') {
+        $send($wfCtrl->handleCreateItem($session, $_POST));
+    } elseif ($uriPath === '/workflow/advance' && $method === 'POST') {
+        $send($wfCtrl->handleAdvance($session, $_POST));
+    } elseif ($uriPath === '/workflow/clearance' && $method === 'POST') {
+        $send($wfCtrl->handleClearance($session, $_POST));
+    } elseif ($uriPath === '/workflow/bot-expiry' && $method === 'POST') {
+        $send($wfCtrl->handleBotExpiry($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
