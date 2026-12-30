@@ -36,10 +36,10 @@ Task 4: InstrumentController (/instrument, /psg-catalog SSR UI) + Live HTTP E2E 
 
 ### Phase 1: Schema, PSG Catalog & Instrument Core (`RQAT-13`, `RQAT-14`)
 - [x] Task 1: Migration `002_epic2_ched_instrument.sql` and extensible `PsgCatalogService` (`RQAT-14`)
-- [ ] Task 2: Part I/II row generator, `PIC-01`..`PIC-12` mapping, and Lead-vs.-Sibling inheritance (`RQAT-13`, `RQAT-14`)
+- [x] Task 2: Part I/II row generator, `PIC-01`..`PIC-12` mapping, and Lead-vs.-Sibling inheritance (`RQAT-13`, `RQAT-14`)
 
 ### Checkpoint: Schema, Catalog & Inheritance
-- [ ] `check-fast.ps1`, `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
+- [x] `check-fast.ps1`, `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
 
 ### Phase 2: Statutory Blockers, Overlays & Web UI (`RQAT-15`, `RQAT-16`)
 - [ ] Task 3: `SB-01`..`SB-07` blockers, `STATUTORY_BLOCKER`/`CMO_DEFICIENCY`/`QA_ADVISORY` split, and SAS/Practicum overlays (`RQAT-15`, `RQAT-16`)

@@ -37,13 +37,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `InstrumentEngineService` methods to seed the `10` Part I and `12` Part II canonical sections from `ched_instrument_schema.json`, auto-generate all `22` checklist rows per application mapped to `PIC-01`..`PIC-12`, update row status/Drive URLs, and resolve 1-level Lead-vs.-Sibling Part I inheritance (`"Please refer to <Lead> tool"`).
 
 **Acceptance criteria:**
-- [ ] Generating instrument rows for an application creates `10` Part I rows (`APPLICATION`..`PAYMENT`) and `12` Part II rows (`ADMINISTRATION`..`IPR_POLICY`) with PIC assignments.
-- [ ] Assigning a Lead application causes sibling Part I rows to resolve `"Please refer to <Lead> tool"` while preserving per-application Drive URLs; self-parenting or 2-hop chains are rejected.
-- [ ] Updating a Lead Part I row status/evidence propagates to non-overridden siblings.
+- [x] Generating instrument rows for an application creates `10` Part I rows (`APPLICATION`..`PAYMENT`) and `12` Part II rows (`ADMINISTRATION`..`IPR_POLICY`) with PIC assignments.
+- [x] Assigning a Lead application causes sibling Part I rows to resolve `"Please refer to <Lead> tool"` while preserving per-application Drive URLs; self-parenting or 2-hop chains are rejected.
+- [x] Updating a Lead Part I row status/evidence propagates to non-overridden siblings.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentPartInheritanceTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentPartInheritanceTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 1
 
@@ -57,8 +57,8 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 1–2 (Schema, Catalog & Inheritance)
-- [ ] `check-fast.ps1` passes with `0` findings
-- [ ] `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
+- [x] `check-fast.ps1` passes with `0` findings
+- [x] `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
 
 ---
 

@@ -138,6 +138,11 @@ if (!class_exists(Seeder::class, false)) {
             if ($pdo->query("SHOW TABLES LIKE 'psg_catalog'")->fetchColumn() !== false) {
                 (new PsgCatalogService($pdo))->seedFromJson($psgCatalogPath);
             }
+            if ($pdo->query("SHOW TABLES LIKE 'instrument_sections'")->fetchColumn() !== false) {
+                (new InstrumentEngineService($pdo))->seedCanonicalSections(
+                    dirname($psgCatalogPath) . DIRECTORY_SEPARATOR . 'ched_instrument_schema.json'
+                );
+            }
 
             $bootstrapToken = null;
             $adminId = $officerIds['TIGNO, JOSHUA'];
