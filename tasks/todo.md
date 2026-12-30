@@ -176,13 +176,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `InstitutionGovernanceService` (SEC, Campus Tenure, LGU Educational Occupancy Permit rejecting provisional letters, FSIC/Sanitary, and single BOT President signatory) and `ApplicationIntakeService` (GP/GR applications, Lead-vs.-Sibling Part I, `BLENDED`/`ODEL` modality guardrails, and `PHP 8k`/`15k`/`30k`/`100k` fee & bond deadline tracker).
 
 **Acceptance criteria:**
-- [ ] Flags missing, expired, or provisional permits (hard-rejecting provisional LGU occupancy letters) as `STATUTORY_BLOCKER` and binds one BOT-certified President signatory.
-- [ ] Enforces `BLENDED <= 50%` online + onsite Lab/Shop/OJT + `>= 1 month` CHEDRO notice (`CMO 04 s. 2023`) and hard-blocks startup `GP` `ODEL` (`>= 51%`, `CMO 12 s. 2025`) lacking residential `GR`/`COPC`.
-- [ ] Tracks `PHP 8,000` application fee, `PHP 15,000`/`30,000` inspection fee, `PHP 100,000` School Bond coverage, and hard deadlines feeding Gate 4 hold readiness.
+- [x] Flags missing, expired, or provisional permits (hard-rejecting provisional LGU occupancy letters) as `STATUTORY_BLOCKER` and binds one BOT-certified President signatory.
+- [x] Enforces `BLENDED <= 50%` online + onsite Lab/Shop/OJT + `>= 1 month` CHEDRO notice (`CMO 04 s. 2023`) and hard-blocks startup `GP` `ODEL` (`>= 51%`, `CMO 12 s. 2025`) lacking residential `GR`/`COPC`.
+- [x] Tracks `PHP 8,000` application fee, `PHP 15,000`/`30,000` inspection fee, `PHP 100,000` School Bond coverage, and hard deadlines feeding Gate 4 hold readiness.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter GovernanceIntakeTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter GovernanceIntakeTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 3, Task 6
 
