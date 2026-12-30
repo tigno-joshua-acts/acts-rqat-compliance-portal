@@ -201,13 +201,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Build the front controller (`public/index.php`), offline institutional CSS/JS assets (`app.css`, `app.js`), `LayoutView`, and `AuthController` serving `/activate` (inline SVG QR + Base32 + recovery codes), `/login`, `/step-up`, `/recover`, and `/logout`.
 
 **Acceptance criteria:**
-- [ ] Delivers working `/activate` (inline SVG QR + manual Base32 + one-time recovery codes), `/login`, `/step-up`, `/recover`, and `/logout` flows.
-- [ ] Auto-escapes all output under `CSP: default-src 'self'` with zero external CDN/QR requests and zero `unsafe-eval`.
-- [ ] Displays zero external quality-standard or clause wording across all templates and assets.
+- [x] Delivers working `/activate` (inline SVG QR + manual Base32 + one-time recovery codes), `/login`, `/step-up`, `/recover`, and `/logout` flows.
+- [x] Auto-escapes all output under `CSP: default-src 'self'` with zero external CDN/QR requests and zero `unsafe-eval`.
+- [x] Displays zero external quality-standard or clause wording across all templates and assets.
 
 **Verification:**
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-- [ ] Manual/smoke check: Start `php -S 127.0.0.1:8080 -t c:\2026RQAT\portal\public` and verify `/login` and `/api/health.php` headers
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Manual/smoke check: Start `php -S 127.0.0.1:8080 -t c:\2026RQAT\portal\public` and verify `/login` and `/api/health.php` headers
 
 **Dependencies:** Task 6
 

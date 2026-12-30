@@ -65,7 +65,7 @@ Task 9: Roster, Institution & Application/Fee UI + Live HTTP E2E Suite (RQAT-9�
 
 ### Phase 3: Institutional Governance Domain & Server-Rendered Web UI (`RQAT-9`, `RQAT-11`, `RQAT-12`)
 - [x] Task 7: Statutory permits, signatory, modality guardrails, and CHED fee/bond services (`RQAT-9`, `RQAT-11`, `RQAT-12`)
-- [ ] Task 8: Server-rendered Auth, TOTP QR activation, step-up, and recovery UI (`RQAT-41`–`RQAT-43`)
+- [x] Task 8: Server-rendered Auth, TOTP QR activation, step-up, and recovery UI (`RQAT-41`–`RQAT-43`)
 - [ ] Task 9: Roster, statutory profile, and application/fee UI plus live HTTP end-to-end verification (`RQAT-9`–`RQAT-12`)
 
 ### Checkpoint: Complete (Module 1)

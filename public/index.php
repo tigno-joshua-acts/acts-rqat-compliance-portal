@@ -1,0 +1,168 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+
+use App\Config\Database;
+use App\Config\Env;
+use App\Domain\ApplicationIntakeService;
+use App\Domain\InstitutionGovernanceService;
+use App\Domain\RosterRepository;
+use App\Http\AuthController;
+use App\Http\GovernanceController;
+use App\Http\LayoutView;
+use App\Http\RosterAdminController;
+use App\Security\AuthService;
+use App\Security\CryptoService;
+use App\Security\HttpGuard;
+use App\Security\RateLimiter;
+use App\Security\SessionManager;
+use App\Security\TotpService;
+
+$uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (PHP_SAPI === 'cli-server') {
+    $staticFile = __DIR__ . str_replace('/', DIRECTORY_SEPARATOR, $uriPath);
+    if ($uriPath !== '/' && is_file($staticFile)) {
+        return false;
+    }
+}
+
+HttpGuard::emitSecurityHeaders();
+
+try {
+    $env = getenv('APP_ENV') ?: null;
+    Env::load($env);
+    $pdo = Database::pdo($env);
+    $crypto = new CryptoService(Env::get('APP_ENCRYPTION_KEY'));
+    $totp = new TotpService();
+    $auth = new AuthService($pdo, $crypto, $totp, new RateLimiter($pdo));
+    $sessions = new SessionManager($pdo);
+    $roster = new RosterRepository($pdo);
+    $gov = new InstitutionGovernanceService($pdo);
+    $intake = new ApplicationIntakeService($pdo);
+
+    $authCtrl = new AuthController($pdo, $auth, $sessions, $totp, $crypto);
+    $rosterCtrl = new RosterAdminController($roster, $auth);
+    $govCtrl = new GovernanceController($gov, $intake, $roster);
+
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? 'Browser');
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+
+    $rawCookie = isset($_COOKIE[SessionManager::COOKIE_NAME]) ? (string) $_COOKIE[SessionManager::COOKIE_NAME] : '';
+    $session = $rawCookie !== '' ? $sessions->validateAndTouch($rawCookie) : null;
+
+    if ($uriPath === '/login') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleLogin($_POST, $ip, $ua, $isHttps);
+            if (isset($res['redirect'])) {
+                header('Location: ' . $res['redirect'], true, (int) $res['status']);
+                exit;
+            }
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        echo $authCtrl->showLogin();
+        exit;
+    }
+
+    if ($uriPath === '/activate') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleActivate($_POST, $ip);
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        $res = $authCtrl->showActivate((string) ($_GET['token'] ?? ''));
+        http_response_code((int) $res['status']);
+        echo $res['html'];
+        exit;
+    }
+
+    if ($uriPath === '/recover') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleRecover($_POST, $ip);
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        echo $authCtrl->showRecover((string) ($_GET['token'] ?? ''));
+        exit;
+    }
+
+    if ($session === null) {
+        if ($method === 'GET') {
+            header('Location: /login', true, 303);
+            exit;
+        }
+        http_response_code(401);
+        echo LayoutView::render('Unauthorized', '<div class="card"><div class="alert alert-err">Authentication required.</div></div>');
+        exit;
+    }
+
+    if ($uriPath === '/logout' && $method === 'POST') {
+        HttpGuard::requireCsrf($session, isset($_POST['_csrf']) ? (string) $_POST['_csrf'] : null);
+        $sessions->revokeByToken($rawCookie);
+        setcookie(SessionManager::COOKIE_NAME, '', SessionManager::cookieOptions($isHttps, -3600));
+        header('Location: /login', true, 303);
+        exit;
+    }
+
+    if ($uriPath === '/step-up') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleStepUp($session, $_POST);
+            if (isset($res['redirect'])) {
+                header('Location: ' . $res['redirect'], true, (int) $res['status']);
+                exit;
+            }
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        echo $authCtrl->showStepUp($session);
+        exit;
+    }
+
+    $send = static function (array $res): void {
+        http_response_code((int) $res['status']);
+        echo $res['html'];
+    };
+
+    if ($uriPath === '/' || $uriPath === '') {
+        echo $govCtrl->showOverview($session);
+    } elseif ($uriPath === '/institution' && $method === 'GET') {
+        echo $govCtrl->showInstitution($session);
+    } elseif ($uriPath === '/institution/profile' && $method === 'POST') {
+        $send($govCtrl->handleProfilePost($session, $_POST));
+    } elseif ($uriPath === '/institution/permit' && $method === 'POST') {
+        $send($govCtrl->handlePermitPost($session, $_POST));
+    } elseif ($uriPath === '/applications' && $method === 'GET') {
+        echo $govCtrl->showApplications($session);
+    } elseif ($uriPath === '/applications' && $method === 'POST') {
+        $send($govCtrl->handleCreateApplication($session, $_POST));
+    } elseif ($uriPath === '/applications/payment' && $method === 'POST') {
+        $send($govCtrl->handlePaymentPost($session, $_POST));
+    } elseif ($uriPath === '/roster' && $method === 'GET') {
+        echo $rosterCtrl->showRoster($session);
+    } elseif ($uriPath === '/roster/invite' && $method === 'POST') {
+        $send($rosterCtrl->handleInvite($session, $_POST, $ip));
+    } elseif ($uriPath === '/roster/reset-code' && $method === 'POST') {
+        $send($rosterCtrl->handleResetCode($session, $_POST, $ip));
+    } elseif ($uriPath === '/roster/deactivate' && $method === 'POST') {
+        $send($rosterCtrl->handleDeactivate($session, $_POST, $ip));
+    } elseif ($uriPath === '/roster/roles' && $method === 'POST') {
+        $send($rosterCtrl->handleRoles($session, $_POST));
+    } else {
+        http_response_code(404);
+        echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
+    }
+} catch (RuntimeException $e) {
+    $code = in_array((int) $e->getCode(), [400, 401, 403, 422, 429], true) ? (int) $e->getCode() : 400;
+    http_response_code($code);
+    echo LayoutView::render('Request Blocked', '<div class="card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div></div>');
+} catch (Throwable) {
+    http_response_code(500);
+    echo LayoutView::render('Server Error', '<div class="card"><div class="alert alert-err">An unexpected error occurred.</div></div>');
+}
