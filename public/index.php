@@ -59,6 +59,10 @@ try {
     $utilSvc = new App\Domain\UtilizationService($pdo);
     $obeIprSvc = new App\Domain\ObeIprService($pdo);
     $currCtrl = new App\Http\CurriculumController($currSvc, $utilSvc, $obeIprSvc, $intake);
+    $leadFacSvc = new App\Domain\LeadershipFacultyService($pdo);
+    $loadInvSvc = new App\Domain\LoadInventoryService($pdo);
+    $libLabSvc = new App\Domain\LibraryLabCalculatorService($pdo);
+    $calcCtrl = new App\Http\CalculatorController($leadFacSvc, $loadInvSvc, $libLabSvc, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -207,6 +211,14 @@ try {
         $send($currCtrl->handleObtlPost($session, $_POST));
     } elseif ($uriPath === '/curriculum/obe-ipr' && $method === 'POST') {
         $send($currCtrl->handleObeIprPost($session, $_POST));
+    } elseif ($uriPath === '/calculators' && $method === 'GET') {
+        echo $calcCtrl->showWorkspace($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/calculators/leadership' && $method === 'POST') {
+        $send($calcCtrl->handleLeadershipPost($session, $_POST));
+    } elseif ($uriPath === '/calculators/faculty' && $method === 'POST') {
+        $send($calcCtrl->handleFacultyPost($session, $_POST));
+    } elseif ($uriPath === '/calculators/library-lab' && $method === 'POST') {
+        $send($calcCtrl->handleLibraryLabPost($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
