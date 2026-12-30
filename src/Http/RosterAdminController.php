@@ -97,11 +97,11 @@ final class RosterAdminController
                 '/institution'
             )
             . '<div class="card"><h1>Committee Roster, Dual-Hat Matrix &amp; Accounts</h1><p>' . $instHtml . '</p>'
-            . '<table><thead><tr><th>Officer</th><th>Institute</th><th>Roles</th><th>Dual-Hat Keys</th><th>Status</th><th>Zero-Email Admin (Step-Up)</th></tr></thead>'
-            . '<tbody>' . $rowsHtml . '</tbody></table></div>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Officer</th><th>Institute</th><th>Roles</th><th>Dual-Hat Keys</th><th>Status</th><th>Zero-Email Admin (Step-Up)</th></tr></thead>'
+            . '<tbody>' . $rowsHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>12 Institutional PIC Deliverable Mappings</h2>'
-            . '<table><thead><tr><th>PIC Code</th><th>Officer</th><th>Directive Ref</th><th>Assigned Part I / Part II Deliverables</th></tr></thead>'
-            . '<tbody>' . $picHtml . '</tbody></table></div>';
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>PIC Code</th><th>Officer</th><th>Directive Ref</th><th>Assigned Part I / Part II Deliverables</th></tr></thead>'
+            . '<tbody>' . $picHtml . '</tbody></table></div></div>';
 
         return LayoutView::render('Roster & Accounts', $body, $session);
     }

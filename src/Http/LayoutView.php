@@ -24,24 +24,33 @@ final class LayoutView
             $stepBadge = (is_int($stepAge) && $stepAge >= 0 && $stepAge <= 300)
                 ? '<span class="badge bg-success">Step-Up Active</span>'
                 : '<a class="btn btn-outline-light btn-sm" href="/step-up">Verify TOTP Step-Up</a>';
+            $currentPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+            $activeAppId = (int) ($_GET['application_id'] ?? $_POST['application_id'] ?? 0);
+            $q = $activeAppId > 0 ? '?application_id=' . $activeAppId : '';
+            $navLink = static function (string $href, string $label) use ($currentPath): string {
+                $hrefPath = (string) (parse_url($href, PHP_URL_PATH) ?: '/');
+                $isActive = $currentPath === $hrefPath;
+                $cls = $isActive ? ' class="sidebar-active" aria-current="page"' : '';
+                return '<a href="' . self::e($href) . '"' . $cls . '>' . $label . '</a>';
+            };
             $sidebar = '<aside class="sidebar" aria-label="Primary">'
                 . '<div class="sidebar-group">Overview</div>'
-                . '<a href="/">GP / GR Dashboard</a>'
-                . '<a href="/my-tasks">My Tasks &amp; Reviews</a>'
+                . $navLink('/', 'GP / GR Dashboard')
+                . $navLink('/my-tasks', 'My Tasks &amp; Reviews')
                 . '<div class="sidebar-group">Program Case</div>'
-                . '<a href="/institution">1. School Permits</a>'
-                . '<a href="/applications">2. Programs &amp; Fees</a>'
-                . '<a href="/instrument">3. CHED Checklist</a>'
-                . '<a href="/curriculum">Curriculum &amp; OBE</a>'
-                . '<a href="/calculators">4. Numbers</a>'
+                . $navLink('/institution', '1. School Permits')
+                . $navLink('/applications', '2. Programs &amp; Fees')
+                . $navLink('/instrument' . $q, '3. CHED Checklist')
+                . $navLink('/curriculum' . $q, 'Curriculum &amp; OBE')
+                . $navLink('/calculators' . $q, '4. Numbers')
                 . '<div class="sidebar-group">Review &amp; Finalization</div>'
-                . '<a href="/vault">5. Files</a>'
-                . '<a href="/workflow">6. Approvals</a>'
-                . '<a href="/capa">7. Fix Findings</a>'
-                . '<a href="/roadmap">GR Roadmap</a>'
+                . $navLink('/vault', '5. Files')
+                . $navLink('/workflow' . $q, '6. Approvals')
+                . $navLink('/capa' . $q, '7. Fix Findings')
+                . $navLink('/roadmap' . $q, 'GR Roadmap')
                 . '<div class="sidebar-group">Administration</div>'
-                . '<a href="/roster">Roster</a>'
-                . '<a href="/psg-catalog">PSG Rules</a>'
+                . $navLink('/roster', 'Roster')
+                . $navLink('/psg-catalog', 'PSG Rules')
                 . '</aside>';
             $userBar = '<div class="d-flex align-items-center gap-2 flex-wrap">'
                 . $stepBadge

@@ -288,3 +288,13 @@ th { background: #f8fafc; color: var(--navy); font-weight: 700; }
   align-items: center;
   margin-bottom: 0.75rem;
 }
+
+.sidebar a.sidebar-active {
+  background: var(--acts-royal);
+  color: #ffffff;
+  font-weight: 600;
+}
+.card {
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.25rem;
+}

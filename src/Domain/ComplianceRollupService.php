@@ -15,9 +15,10 @@ final class ComplianceRollupService
     }
 
     /**
+     * @param array<string, mixed> $preloadedCapa
      * @return array<string, mixed>
      */
-    public function calculateApplicationRollup(int $applicationId): array
+    public function calculateApplicationRollup(int $applicationId, ?array $preloadedCapa = null): array
     {
         $appStmt = $this->pdo->prepare(
             'SELECT application_id, program_code, program_title, stage, status, lead_application_id
@@ -73,14 +74,19 @@ final class ComplianceRollupService
         }
         $suppTotal = count($supp);
 
-        $capaStmt = $this->pdo->prepare('SELECT mock_status FROM capa_findings WHERE application_id = :id');
-        $capaStmt->execute([':id' => $applicationId]);
-        $capaRows = $capaStmt->fetchAll(PDO::FETCH_COLUMN);
-        $capaTotal = count($capaRows);
-        $capaComp = 0;
-        foreach ($capaRows as $ms) {
-            if ((string) $ms === 'COMPLIED') {
-                $capaComp++;
+        if ($preloadedCapa !== null) {
+            $capaTotal = (int) $preloadedCapa['total'];
+            $capaComp = (int) $preloadedCapa['complied'];
+        } else {
+            $capaStmt = $this->pdo->prepare('SELECT mock_status FROM capa_findings WHERE application_id = :id');
+            $capaStmt->execute([':id' => $applicationId]);
+            $capaRows = $capaStmt->fetchAll(PDO::FETCH_COLUMN);
+            $capaTotal = count($capaRows);
+            $capaComp = 0;
+            foreach ($capaRows as $ms) {
+                if ((string) $ms === 'COMPLIED') {
+                    $capaComp++;
+                }
             }
         }
 
@@ -114,9 +120,14 @@ final class ComplianceRollupService
     public function listPortfolioRollups(): array
     {
         $ids = $this->pdo->query('SELECT application_id FROM applications ORDER BY application_id ASC')->fetchAll(PDO::FETCH_COLUMN);
+        $capaByApp = [];
+        foreach ($this->pdo->query("SELECT application_id, COUNT(*) AS total, SUM(CASE WHEN mock_status = 'COMPLIED' THEN 1 ELSE 0 END) AS complied FROM capa_findings GROUP BY application_id")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $capaByApp[(int) $c['application_id']] = ['total' => (int) $c['total'], 'complied' => (int) $c['complied']];
+        }
         $out = [];
         foreach ($ids as $id) {
-            $r = $this->calculateApplicationRollup((int) $id);
+            $aid = (int) $id;
+            $r = $this->calculateApplicationRollup($aid, $capaByApp[$aid] ?? ['total' => 0, 'complied' => 0]);
             if ($r !== []) {
                 $out[] = $r;
             }

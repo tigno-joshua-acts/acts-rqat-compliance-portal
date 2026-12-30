@@ -20,6 +20,8 @@ return [
         TestAssert::assertContains('/instrument?application_id=1', $bar);
         TestAssert::assertContains('/capa?application_id=1', $bar);
 
+        $_SERVER['REQUEST_URI'] = '/instrument?application_id=2';
+        $_GET['application_id'] = '2';
         $page = LayoutView::render('Home Guide', $guide, [
             'csrf_token' => 'tok',
             'full_name' => 'Test User',
@@ -28,5 +30,8 @@ return [
         TestAssert::assertContains('1. School Permits', $page);
         TestAssert::assertContains('3. CHED Checklist', $page);
         TestAssert::assertContains('7. Fix Findings', $page);
+        TestAssert::assertContains('sidebar-active', $page);
+        TestAssert::assertContains('aria-current="page"', $page);
+        TestAssert::assertContains('/capa?application_id=2', $page);
     },
 ];

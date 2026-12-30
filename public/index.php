@@ -198,6 +198,8 @@ try {
         echo $dl['body'];
     } elseif ($uriPath === '/instrument/row' && $method === 'POST') {
         $send($instCtrl->handleRowPost($session, $_POST));
+    } elseif ($uriPath === '/instrument/rows' && $method === 'POST') {
+        $send($instCtrl->handleBatchRowsPost($session, $_POST));
     } elseif ($uriPath === '/instrument/blocker' && $method === 'POST') {
         $send($instCtrl->handleBlockerPost($session, $_POST));
     } elseif ($uriPath === '/instrument/supplemental' && $method === 'POST') {

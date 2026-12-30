@@ -126,7 +126,7 @@ final class InstrumentController
             . '<label for="lead_application_id">Part I Lead:</label><select id="lead_application_id" name="lead_application_id">' . $leadOptions . '</select>'
             . '<button type="submit" class="btn btn-sm">Set Part I Lead</button></form></div>'
             . '<div class="card"><h2>7 Non-Negotiable Statutory Blockers (SB-01..SB-07)</h2>'
-            . '<table><thead><tr><th>Code</th><th>Blocker</th><th>Effective Status</th><th>Update</th></tr></thead><tbody>' . $blockerHtml . '</tbody></table></div>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Code</th><th>Blocker</th><th>Effective Status</th><th>Update</th></tr></thead><tbody>' . $blockerHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>Part I (10 Sections) &amp; Part II (12 Sections) — Excel Evaluation Grid</h2>'
             . '<div id="instrument-filter-bar" class="excel-toolbar">'
             . '<select id="filter-part" aria-label="Filter Part"><option value="ALL">All Parts</option><option value="PART_I">Part I General</option><option value="PART_II">Part II Program</option></select>'
@@ -135,7 +135,7 @@ final class InstrumentController
             . '</div>'
             . '<div class="excel-wrap"><table id="instrument-excel-grid" class="excel-grid"><thead><tr><th>Part &amp; Area</th><th>Minimum Requirements &amp; Basis</th><th>PIC</th><th>Status</th><th>Documents Required, Observations &amp; Save</th></tr></thead><tbody>' . $rowHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>Supplemental SAS (RA 10173 / 11313 / 11036) &amp; Practicum Overlays</h2>'
-            . '<table><thead><tr><th>Code</th><th>Requirement</th><th>Stage</th><th>Status</th><th>Update</th></tr></thead><tbody>' . $suppHtml . '</tbody></table></div>';
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Code</th><th>Requirement</th><th>Stage</th><th>Status</th><th>Update</th></tr></thead><tbody>' . $suppHtml . '</tbody></table></div></div>';
 
         return LayoutView::render('CHED Instrument', $body, $session);
     }
@@ -162,6 +162,40 @@ final class InstrumentController
             (string) ($post['severity'] ?? 'NONE')
         );
         return ['status' => 200, 'html' => $this->showInstrument($session, $appId, '<div class="alert alert-ok">Instrument row updated.</div>')];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $post
+     * @return array{status: int, html: string}
+     */
+    public function handleBatchRowsPost(array $session, array $post): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        HttpGuard::requireRole($session, 'CHAIRPERSON', 'CO_CHAIR_DEAN', 'SECRETARIAT', 'PIC', 'MIS_ADMIN');
+        $actorId = HttpGuard::authenticatedOfficerId($session);
+        $appId = (int) ($post['application_id'] ?? 0);
+        $rows = is_array($post['rows'] ?? null) ? $post['rows'] : [];
+        $saved = 0;
+
+        foreach ($rows as $secCode => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $this->engine->updateInstrumentRow(
+                $appId,
+                (string) $secCode,
+                (string) ($item['status'] ?? 'PENDING'),
+                isset($item['drive_url']) ? (string) $item['drive_url'] : null,
+                (string) ($item['evidence_notes'] ?? ''),
+                $actorId,
+                !empty($item['inherit_override']),
+                (string) ($item['severity'] ?? 'NONE')
+            );
+            $saved++;
+        }
+
+        return ['status' => 200, 'html' => $this->showInstrument($session, $appId, '<div class="alert alert-ok">Saved ' . $saved . ' evaluation row(s).</div>')];
     }
 
     /**
@@ -295,8 +329,8 @@ final class InstrumentController
 
         $body = $bannerHtml
             . '<div class="card"><h1>Extensible Program PSG Catalog</h1>'
-            . '<table><thead><tr><th>Code</th><th>Program Title</th><th>Governing CMO</th><th>Institute</th><th>Units</th><th>Source</th></tr></thead>'
-            . '<tbody>' . $rowsHtml . '</tbody></table></div>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Code</th><th>Program Title</th><th>Governing CMO</th><th>Institute</th><th>Units</th><th>Source</th></tr></thead>'
+            . '<tbody>' . $rowsHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>Add or Update Custom PSG (Requires Step-Up)</h2>'
             . '<form method="post" action="/psg-catalog" class="grid-3">'
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'

@@ -78,8 +78,8 @@ final class VaultController
             )
             . LayoutView::caseStepBar(0, 5)
             . '<div class="card"><h1>3-Class Artifact Vault &amp; Hygiene Gate (LST-001..LST-003)</h1>'
-            . '<table><thead><tr><th>List</th><th>Document Code &amp; Class</th><th>Title &amp; Retention</th><th>Revisions</th></tr></thead>'
-            . '<tbody>' . $artRows . '</tbody></table></div>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>List</th><th>Document Code &amp; Class</th><th>Title &amp; Retention</th><th>Revisions</th></tr></thead>'
+            . '<tbody>' . $artRows . '</tbody></table></div></div>'
             . '<div class="card"><h2>Register Controlled Artifact</h2>'
             . '<form method="post" action="/vault/register" class="grid-3">'
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
@@ -127,8 +127,8 @@ final class VaultController
             . '<div><button type="submit" class="btn">Lock PDF &amp; Mark Prior OBSOLETE</button></div>'
             . '</form></div>'
             . '<div class="card"><h2>Active CHED Submission Index (RELEASED_PDF Only)</h2>'
-            . '<table><thead><tr><th>List</th><th>Doc Code</th><th>Title</th><th>Rev</th><th>PDF SHA-256</th></tr></thead>'
-            . '<tbody>' . $activeRows . '</tbody></table></div>';
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>List</th><th>Doc Code</th><th>Title</th><th>Rev</th><th>PDF SHA-256</th></tr></thead>'
+            . '<tbody>' . $activeRows . '</tbody></table></div></div>';
 
         return LayoutView::render('Artifact Vault', $body, $session);
     }

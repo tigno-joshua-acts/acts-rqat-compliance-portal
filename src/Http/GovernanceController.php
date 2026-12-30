@@ -167,7 +167,7 @@ final class GovernanceController
             . '<input type="hidden" name="educational_occupancy_cert_no" value="' . LayoutView::e((string) $profile['educational_occupancy_cert_no']) . '">'
             . '<button class="btn" type="submit">Save Profile &amp; Signatory</button></form></div>'
             . '<div class="card"><h2>Statutory Permits</h2>'
-            . '<table><thead><tr><th>Permit</th><th>Reference</th><th>Classification</th><th>Expiry</th><th>Status</th></tr></thead><tbody>' . $permitRows . '</tbody></table>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Permit</th><th>Reference</th><th>Classification</th><th>Expiry</th><th>Status</th></tr></thead><tbody>' . $permitRows . '</tbody></table></div>'
             . '<form method="post" action="/institution/permit" class="grid-3">'
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
             . '<div><label for="permit_type">Permit Type</label><select id="permit_type" name="permit_type">'
@@ -271,7 +271,7 @@ final class GovernanceController
             )
             . LayoutView::caseStepBar($firstAppId, 2)
             . '<div class="card"><h1>Program Applications, Modality Guardrails &amp; CHED Fees</h1>'
-            . '<table><thead><tr><th>Program</th><th>Stage</th><th>Modality</th><th>Part I Inheritance</th><th>Gate 4 Fee Status</th></tr></thead><tbody>' . $rowsHtml . '</tbody></table></div>'
+            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>Stage</th><th>Modality</th><th>Part I Inheritance</th><th>Gate 4 Fee Status</th></tr></thead><tbody>' . $rowsHtml . '</tbody></table></div></div>'
             . '<div class="card"><h2>Create Program Application</h2>'
             . '<form method="post" action="/applications" class="grid-3">'
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'

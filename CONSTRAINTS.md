@@ -29,7 +29,7 @@ Last reviewed: 2026-12-30 by @tigno.joshua
 | Metric | Today | Direction |
 |---|---|---|
 | Passing integration tests (`tests/run.php`) | 37 (Epic 12 complete baseline) | must not fall |
-| Total test assertions | 473 (Epic 12 complete baseline) | must not fall |
+| Total test assertions | 476 (Audit & UI optimization baseline) | must not fall |
 
 ## Exceptions
 
