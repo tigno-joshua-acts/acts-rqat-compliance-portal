@@ -30,6 +30,7 @@ final class LayoutView
                 . '<a href="/applications">Applications &amp; Fees</a>'
                 . '<a href="/instrument">CHED Instrument</a>'
                 . '<a href="/psg-catalog">PSG Catalog</a>'
+                . '<a href="/vault">Artifact Vault</a>'
                 . $stepBadge
                 . '<span class="topbar-sub">' . $name . '</span>'
                 . '<form method="post" action="/logout" class="inline-form">'

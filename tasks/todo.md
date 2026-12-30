@@ -69,13 +69,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `VaultController` serving `/vault` (Master Lists `LST-001`–`LST-003`, `FM-001`/`FM-002` `.docx` generator form, file upload + hygiene status, and step-up PDF release lock), wire routes into `public/index.php` and `LayoutView`, add `VaultHttpTest`, and migrate `actscolleges_rqat_dev`.
 
 **Acceptance criteria:**
-- [ ] `/vault` renders under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403`), and 5-min step-up on PDF release.
-- [ ] Live HTTP E2E verifies registering an artifact, generating an `FM-001` `.docx`, blocking a forbidden-token upload, and releasing a Read-Only PDF.
-- [ ] `check-fast.ps1`, `migrate.php --env=dev`, and full `tests/run.php` pass with `0` failures.
+- [x] `/vault` renders under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403`), and 5-min step-up on PDF release.
+- [x] Live HTTP E2E verifies registering an artifact, generating an `FM-001` `.docx`, blocking a forbidden-token upload, and releasing a Read-Only PDF.
+- [x] `check-fast.ps1`, `migrate.php --env=dev`, and full `tests/run.php` pass with `0` failures.
 
 **Verification:**
-- [ ] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 2
 
@@ -91,6 +91,6 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Task 3 (Module 3 Complete & Verified)
-- [ ] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1–3 tests
-- [ ] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
-- [ ] `CONSTRAINTS.md` Measured ratchet updated with Module 3 baseline test and assertion counts
+- [x] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1–3 tests
+- [x] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
+- [x] `CONSTRAINTS.md` Measured ratchet updated with Module 3 baseline test and assertion counts

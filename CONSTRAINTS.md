@@ -28,8 +28,8 @@ Last reviewed: 2026-12-30 by @tigno.joshua
 
 | Metric | Today | Direction |
 |---|---|---|
-| Passing integration tests (`tests/run.php`) | 13 (Module 2 baseline) | must not fall |
-| Total test assertions | 194 (Module 2 baseline) | must not fall |
+| Passing integration tests (`tests/run.php`) | 16 (Module 3 baseline) | must not fall |
+| Total test assertions | 227 (Module 3 baseline) | must not fall |
 
 ## Exceptions
 

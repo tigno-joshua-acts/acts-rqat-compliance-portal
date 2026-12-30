@@ -6,6 +6,8 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 use App\Config\Database;
 use App\Config\Env;
 use App\Domain\ApplicationIntakeService;
+use App\Domain\ArtifactVaultService;
+use App\Domain\HygieneScannerService;
 use App\Domain\InstitutionGovernanceService;
 use App\Domain\InstrumentEngineService;
 use App\Domain\PsgCatalogService;
@@ -15,6 +17,7 @@ use App\Http\GovernanceController;
 use App\Http\InstrumentController;
 use App\Http\LayoutView;
 use App\Http\RosterAdminController;
+use App\Http\VaultController;
 use App\Security\AuthService;
 use App\Security\CryptoService;
 use App\Security\HttpGuard;
@@ -45,11 +48,13 @@ try {
     $intake = new ApplicationIntakeService($pdo);
     $psgCatalog = new PsgCatalogService($pdo);
     $instrumentEngine = new InstrumentEngineService($pdo);
+    $vaultService = new ArtifactVaultService($pdo, new HygieneScannerService());
 
     $authCtrl = new AuthController($pdo, $auth, $sessions, $totp, $crypto);
     $rosterCtrl = new RosterAdminController($roster, $auth);
     $govCtrl = new GovernanceController($gov, $intake, $roster);
     $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake);
+    $vaultCtrl = new VaultController($vaultService, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -174,6 +179,16 @@ try {
         echo $instCtrl->showPsgCatalog($session);
     } elseif ($uriPath === '/psg-catalog' && $method === 'POST') {
         $send($instCtrl->handlePsgPost($session, $_POST));
+    } elseif ($uriPath === '/vault' && $method === 'GET') {
+        echo $vaultCtrl->showVault($session);
+    } elseif ($uriPath === '/vault/register' && $method === 'POST') {
+        $send($vaultCtrl->handleRegister($session, $_POST));
+    } elseif ($uriPath === '/vault/generate' && $method === 'POST') {
+        $send($vaultCtrl->handleGenerate($session, $_POST));
+    } elseif ($uriPath === '/vault/upload' && $method === 'POST') {
+        $send($vaultCtrl->handleUpload($session, $_POST, $_FILES));
+    } elseif ($uriPath === '/vault/release' && $method === 'POST') {
+        $send($vaultCtrl->handleRelease($session, $_POST, $_FILES));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);

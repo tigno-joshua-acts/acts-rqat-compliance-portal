@@ -39,10 +39,10 @@ Task 3: VaultController (/vault SSR UI) + Live HTTP E2E & Dev Migration (RQAT-25
 - [x] `check-fast.ps1`, `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
 
 ### Phase 2: Vault Web UI & Live E2E (`RQAT-25`–`RQAT-28`)
-- [ ] Task 3: `VaultController` (`/vault` SSR UI), `VaultHttpTest`, and `actscolleges_rqat_dev` migration (`RQAT-25`–`RQAT-28`)
+- [x] Task 3: `VaultController` (`/vault` SSR UI), `VaultHttpTest`, and `actscolleges_rqat_dev` migration (`RQAT-25`–`RQAT-28`)
 
 ### Checkpoint: Complete (Module 3)
-- [ ] `check-fast.ps1` (`0` hygiene findings), `migrate.php --env=test`, and full `tests/run.php` suite pass 100%, with `CONSTRAINTS.md` ratchet updated
+- [x] `check-fast.ps1` (`0` hygiene findings), `migrate.php --env=test`, and full `tests/run.php` suite pass 100%, with `CONSTRAINTS.md` ratchet updated
 
 ---
 
