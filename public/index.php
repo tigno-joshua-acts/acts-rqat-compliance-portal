@@ -7,9 +7,12 @@ use App\Config\Database;
 use App\Config\Env;
 use App\Domain\ApplicationIntakeService;
 use App\Domain\InstitutionGovernanceService;
+use App\Domain\InstrumentEngineService;
+use App\Domain\PsgCatalogService;
 use App\Domain\RosterRepository;
 use App\Http\AuthController;
 use App\Http\GovernanceController;
+use App\Http\InstrumentController;
 use App\Http\LayoutView;
 use App\Http\RosterAdminController;
 use App\Security\AuthService;
@@ -40,10 +43,13 @@ try {
     $roster = new RosterRepository($pdo);
     $gov = new InstitutionGovernanceService($pdo);
     $intake = new ApplicationIntakeService($pdo);
+    $psgCatalog = new PsgCatalogService($pdo);
+    $instrumentEngine = new InstrumentEngineService($pdo);
 
     $authCtrl = new AuthController($pdo, $auth, $sessions, $totp, $crypto);
     $rosterCtrl = new RosterAdminController($roster, $auth);
     $govCtrl = new GovernanceController($gov, $intake, $roster);
+    $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -154,6 +160,20 @@ try {
         $send($rosterCtrl->handleDeactivate($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/roles' && $method === 'POST') {
         $send($rosterCtrl->handleRoles($session, $_POST));
+    } elseif ($uriPath === '/instrument' && $method === 'GET') {
+        echo $instCtrl->showInstrument($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/instrument/row' && $method === 'POST') {
+        $send($instCtrl->handleRowPost($session, $_POST));
+    } elseif ($uriPath === '/instrument/blocker' && $method === 'POST') {
+        $send($instCtrl->handleBlockerPost($session, $_POST));
+    } elseif ($uriPath === '/instrument/supplemental' && $method === 'POST') {
+        $send($instCtrl->handleSupplementalPost($session, $_POST));
+    } elseif ($uriPath === '/instrument/lead' && $method === 'POST') {
+        $send($instCtrl->handleLeadPost($session, $_POST));
+    } elseif ($uriPath === '/psg-catalog' && $method === 'GET') {
+        echo $instCtrl->showPsgCatalog($session);
+    } elseif ($uriPath === '/psg-catalog' && $method === 'POST') {
+        $send($instCtrl->handlePsgPost($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);

@@ -28,6 +28,8 @@ final class LayoutView
                 . '<a href="/institution">Statutory Profile</a>'
                 . '<a href="/roster">Roster &amp; Accounts</a>'
                 . '<a href="/applications">Applications &amp; Fees</a>'
+                . '<a href="/instrument">CHED Instrument</a>'
+                . '<a href="/psg-catalog">PSG Catalog</a>'
                 . $stepBadge
                 . '<span class="topbar-sub">' . $name . '</span>'
                 . '<form method="post" action="/logout" class="inline-form">'

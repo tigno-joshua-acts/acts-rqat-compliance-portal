@@ -226,6 +226,7 @@ final class InstrumentEngineService
      */
     public function listInstrumentRows(int $applicationId): array
     {
+        $this->ensureApplicationInstrument($applicationId);
         $appStmt = $this->pdo->prepare(
             'SELECT a.application_id, a.lead_application_id, l.program_code AS lead_program_code
              FROM applications a

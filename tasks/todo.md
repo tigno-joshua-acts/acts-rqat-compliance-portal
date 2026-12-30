@@ -93,13 +93,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `InstrumentController` serving `/instrument` (Part I/II rows, Lead/Sibling inheritance view, `SB-01`..`SB-07` blocker panel, SAS/Practicum sub-checks) and `/psg-catalog` (7-PSG directory + step-up custom PSG form), wire routes into `public/index.php` and `LayoutView` navigation, add `InstrumentHttpTest`, and migrate/seed `actscolleges_rqat_dev`.
 
 **Acceptance criteria:**
-- [ ] `/instrument` and `/psg-catalog` render under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403` on mutations), and 5-min step-up on custom PSG creation.
-- [ ] Live HTTP E2E verifies checklist update, Lead/Sibling inheritance display, blocker evaluation, and custom PSG creation.
-- [ ] `check-fast.ps1`, `migrate.php --env=dev`, `seed.php --env=dev`, and full `tests/run.php` pass with `0` failures.
+- [x] `/instrument` and `/psg-catalog` render under `CSP: default-src 'self'` with CSRF, role guards (`MOCK_EVALUATOR_READONLY` -> `403` on mutations), and 5-min step-up on custom PSG creation.
+- [x] Live HTTP E2E verifies checklist update, Lead/Sibling inheritance display, blocker evaluation, and custom PSG creation.
+- [x] `check-fast.ps1`, `migrate.php --env=dev`, `seed.php --env=dev`, and full `tests/run.php` pass with `0` failures.
 
 **Verification:**
-- [ ] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Full suite: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 3
 
@@ -115,6 +115,6 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 3–4 (Module 2 Complete & Verified)
-- [ ] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1 + Module 2 tests
-- [ ] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
-- [ ] `CONSTRAINTS.md` Measured ratchet updated with Module 2 baseline test and assertion counts
+- [x] `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php` passes 100% of Module 1 + Module 2 tests
+- [x] `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1` passes with `0` findings
+- [x] `CONSTRAINTS.md` Measured ratchet updated with Module 2 baseline test and assertion counts
