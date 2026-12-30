@@ -33,6 +33,7 @@ final class LayoutView
                 . '<a href="/calculators">Calculators</a>'
                 . '<a href="/workflow">Workflow &amp; Gates</a>'
                 . '<a href="/roadmap">GR Roadmap</a>'
+                . '<a href="/capa">CAPA &amp; Gate C</a>'
                 . '<a href="/psg-catalog">PSG Catalog</a>'
                 . '<a href="/vault">Artifact Vault</a>'
                 . $stepBadge

@@ -1,27 +1,38 @@
-# Implementation Plan: `epic-8-gr-roadmap` (`RQAT-8`)
+# Implementation Plan: `epic-7-capa-resubmission` (`RQAT-7`)
 
-- **Spec:** [SPEC-epic-8-gr-roadmap.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-8-gr-roadmap.md)
-- **Jira:** `RQAT-8` (Stories 8.1–8.4)
+- **Spec:** [SPEC-epic-7-capa-resubmission.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-7-capa-resubmission.md)
+- **Jira:** `RQAT-7` (Stories 7.1–7.4 / `RQAT-33`–`RQAT-36`)
+- **Goal:** Deliver Post-RQAT Deficiency Remediation (CAPA), PIC Directives (`ACTS-YYYY-LTR-NNN`), Staging/Link Hygiene, Pre-Filled Evaluation Instrument Exporter, and Mock RQAT Walkthrough + Gate C Hardening Report.
 
-## Architecture & Components
+---
 
-1. **Database Schema (`sql/migrations/007_epic8_gr_roadmap.sql`):**
-   - `pre_issuance_conversions` (`application_id` FK `BIGINT UNSIGNED`, `full_name`, `role_label`, `commitment_ref`, `notarized_contract_ref`, `resignation_clearance_ref`, `file_201_ref`, `payroll_plantilla_ref`, `status` `PENDING|CONVERTED`).
-   - `annual_rollout_milestones` (`application_id` FK, `academic_year`, `year_level`, `equipment_serial_verified`, `equipment_serial_numbers`, `library_titles_added`, `faculty_masters_milestone_met`, `student_accident_insurance_active`, `renewal_window_date`, `status` `PENDING|COMPLIED`).
-   - `gr_conversion_checklists` (`application_id` FK UNIQUE, `capstone_outputs_verified`, `defense_panel_records_verified`, `notarized_ojt_moas_verified`, `audited_fs_3yr_verified`, `stakeholder_fee_consultation_verified`).
-   - `cqi_loop_records` (`application_id` FK, `academic_year`, `po_code`, `target_pct`, `attained_pct`, `action_taken`, `remeasurement_pct`, `committee_minutes_ref`, `research_budget_pct`, `graduate_employment_rate_pct`, `employer_satisfaction_score`).
+## Architecture & Dependency Order
 
-2. **Domain Service (`src/Domain/GrRoadmapService.php`):**
-   - `pre_issuance_conversions` CRUD & `evaluatePreIssuanceGate()`
-   - `annual_rollout_milestones` CRUD & `evaluateAnnualRollout()`
-   - `gr_conversion_checklists` CRUD & `evaluateGrConversionReadiness()` (enforcing `5,000` titles, `100%` Master's faculty, physical GPU/specialized labs, Capstone/OJT/AFS checks)
-   - `cqi_loop_records` CRUD & `evaluateCqiLoop()` (`2-5%` research budget + closing-the-loop actions)
+```
+008_epic7_capa_resubmission.sql (rqat_evaluations, capa_findings, gate_c_hardening_reports)
+        │
+        ▼
+App\Domain\CapaResubmissionService
+  ├── ingestEvaluation() / decomposeFindings()       (Story 7.1)
+  ├── generatePicDirective() / advanceLifecycle()    (Story 7.2)
+  ├── evaluateStagingHygiene() / exportPacket()      (Story 7.3)
+  └── recordMockWalkthrough() / signGateCHardening() (Story 7.4)
+        │
+        ▼
+App\Http\CapaController + LayoutView (/capa) + public/index.php
+```
 
-3. **HTTP Layer (`src/Http/RoadmapController.php`, `public/index.php`, `src/Http/LayoutView.php`):**
-   - Server-rendered CSP-safe views under `/roadmap` with RBAC + CSRF enforcement on all mutations.
+---
 
-## Implementation Order & Checkpoints
+## Key Design Decisions & Mitigations
 
-1. **Task 1 (Stories 8.1–8.4):** Migration `007_epic8_gr_roadmap.sql` + `GrRoadmapService` + `GrRoadmapTest`.
-2. **Task 2 (HTTP + E2E):** `RoadmapController`, `/roadmap*` routes in `public/index.php`, nav link in `LayoutView.php`, and `RoadmapHttpTest`.
-3. **Checkpoint (Final):** Run `check-fast.ps1`, `migrate.php --env=dev`, `tests/run.php`, update `CONSTRAINTS.md`, commit + push to `origin/main`, and sync Jira `RQAT-8` & child stories to `Done`.
+1. **Reuse Existing Hygiene Scanner:** `CapaResubmissionService::evaluateStagingHygiene()` calls `HygieneScannerService::scanFile()` and `assertValidPdf()` on staged files, plus checks non-zero `filesize()`, `https://` URLs, and `viewer_access_verified = 1`, avoiding duplicate OOXML/PDF logic.
+2. **Strict Lifecycle Ordering:** `Draft -> Signed -> GDrive` transitions validate prerequisites (`Signed` requires `Draft = DONE`; `GDrive` requires `Signed = DONE`) so Attachment A checklists cannot skip committee sign-off.
+3. **Hard Gate C Export Block:** `exportResubmissionPacket()` verifies `gate_c_hardening_reports.status === 'SIGNED_READY'`, zero `NOT_COMPLIED` or `PENDING` mock findings, and zero staging hygiene failures before generating Cover Letter, Omnibus Affidavit summary, Document Access Directory, and `"DOCUMENTS REQUIRED"` URL bindings.
+4. **In-Portal & Zero-Email:** All directives (`ACTS-YYYY-LTR-NNN`), Attachment A tables, and overdue flags render inside `/capa` with strict CSP (`default-src 'self'`), CSRF, and RBAC.
+
+---
+
+## Checkpoints
+1. **Slice 1 (`CapaResubmissionTest`):** Migration `008_epic7_capa_resubmission.sql` + `CapaResubmissionService` pass RED -> GREEN tests.
+2. **Slice 2 (`CapaHttpTest` + Full Regression):** `CapaController`, `/capa*` routes, `LayoutView` nav link, `check-fast.ps1` (`finding_count: 0`), `migrate.php --env=dev`, and full `tests/run.php` pass.

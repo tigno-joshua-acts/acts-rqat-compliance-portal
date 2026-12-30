@@ -68,6 +68,8 @@ try {
     $wfCtrl = new App\Http\WorkflowController($wfSvc, $expSvc, $intake);
     $rmSvc = new App\Domain\GrRoadmapService($pdo);
     $rmCtrl = new App\Http\RoadmapController($rmSvc, $intake);
+    $capaSvc = new App\Domain\CapaResubmissionService($pdo, new App\Domain\HygieneScannerService());
+    $capaCtrl = new App\Http\CapaController($capaSvc, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -240,6 +242,14 @@ try {
         $send($rmCtrl->handlePreIssuancePost($session, $_POST));
     } elseif ($uriPath === '/roadmap/gr-cqi' && $method === 'POST') {
         $send($rmCtrl->handleGrCqiPost($session, $_POST));
+    } elseif ($uriPath === '/capa' && $method === 'GET') {
+        echo $capaCtrl->showWorkspace($session, (int) ($_GET['application_id'] ?? 0), (int) ($_GET['evaluation_id'] ?? 0));
+    } elseif ($uriPath === '/capa/evaluations' && $method === 'POST') {
+        $send($capaCtrl->handleEvaluationPost($session, $_POST));
+    } elseif ($uriPath === '/capa/findings' && $method === 'POST') {
+        $send($capaCtrl->handleFindingPost($session, $_POST));
+    } elseif ($uriPath === '/capa/gate-c' && $method === 'POST') {
+        $send($capaCtrl->handleGateCPost($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
