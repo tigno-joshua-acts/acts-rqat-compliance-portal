@@ -42,7 +42,7 @@ Task 4: InstrumentController (/instrument, /psg-catalog SSR UI) + Live HTTP E2E 
 - [x] `check-fast.ps1`, `migrate.php --env=test`, `PsgCatalogTest`, and `InstrumentPartInheritanceTest` pass
 
 ### Phase 2: Statutory Blockers, Overlays & Web UI (`RQAT-15`, `RQAT-16`)
-- [ ] Task 3: `SB-01`..`SB-07` blockers, `STATUTORY_BLOCKER`/`CMO_DEFICIENCY`/`QA_ADVISORY` split, and SAS/Practicum overlays (`RQAT-15`, `RQAT-16`)
+- [x] Task 3: `SB-01`..`SB-07` blockers, `STATUTORY_BLOCKER`/`CMO_DEFICIENCY`/`QA_ADVISORY` split, and SAS/Practicum overlays (`RQAT-15`, `RQAT-16`)
 - [ ] Task 4: `InstrumentController` (`/instrument`, `/psg-catalog` SSR UI), live HTTP E2E tests, and `actscolleges_rqat_dev` seed (`RQAT-13`–`RQAT-16`)
 
 ### Checkpoint: Complete (Module 2)

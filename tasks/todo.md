@@ -69,13 +69,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Extend `InstrumentEngineService` with per-application `SB-01`..`SB-07` statutory blocker tracking (auto-syncing `SB-01`..`SB-03` from Epic 1 `institution_profile` / `statutory_permits`), `STATUTORY_BLOCKER` / `CMO_DEFICIENCY` / `QA_ADVISORY` readiness evaluation, and stage-aware SAS (`RA 10173`, `RA 11313`, `RA 11036`, `9:00 PM` clinic) and Practicum (`CMO 104 s. 2017`) overlays.
 
 **Acceptance criteria:**
-- [ ] `SB-01`..`SB-07` are tracked per application, `SB-01`..`SB-03` reflect live Epic 1 permit/provisional status, and any non-cleared `SB-01`..`SB-07` sets `gate4_eligible = false`.
-- [ ] `QA_ADVISORY` items (`>= 15%` seating, `>= 50 Mbps`) are reported separately and never block `gate4_eligible`.
-- [ ] SAS (`RA 10173`, `RA 11313`, `RA 11036`, `9:00 PM` clinic/Dental/Hospital MOAs) and Practicum (`GP` `2-3` LOIs + IAB Charter vs. `GR` notarized MOAs + student group accident insurance) sub-checks flag `CMO_DEFICIENCY` when incomplete.
+- [x] `SB-01`..`SB-07` are tracked per application, `SB-01`..`SB-03` reflect live Epic 1 permit/provisional status, and any non-cleared `SB-01`..`SB-07` sets `gate4_eligible = false`.
+- [x] `QA_ADVISORY` items (`>= 15%` seating, `>= 50 Mbps`) are reported separately and never block `gate4_eligible`.
+- [x] SAS (`RA 10173`, `RA 11313`, `RA 11036`, `9:00 PM` clinic/Dental/Hospital MOAs) and Practicum (`GP` `2-3` LOIs + IAB Charter vs. `GR` notarized MOAs + student group accident insurance) sub-checks flag `CMO_DEFICIENCY` when incomplete.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentBlockersOverlaysTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter InstrumentBlockersOverlaysTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 2
 

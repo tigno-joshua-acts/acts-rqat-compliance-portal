@@ -33,6 +33,25 @@ final class InstrumentEngineService
         'IPR_POLICY' => 'PIC-11',
     ];
 
+    private const STATUTORY_BLOCKERS = [
+        ['SB-01', 'Lack of Corporate Standing', 'Valid SEC registration with tertiary education stated as primary purpose.'],
+        ['SB-02', 'Defective Real Estate Tenure', 'Valid TCT in HEI name or notarized registered Lease Contract >= 5 years.'],
+        ['SB-03', 'Absence of Educational Certificate of Occupancy', 'Official LGU Certificate of Occupancy classifying facilities for Educational/Institutional use (no provisional letters).'],
+        ['SB-04', 'Omission of Notarized Omnibus Affidavit', 'Notarized Omnibus Affidavit of Completeness, Authenticity, and Correctness signed by President/Chair.'],
+        ['SB-05', 'Absence of FT PRC-Licensed Head Librarian', 'Full-time PRC-licensed Head Librarian holding an MLS/MLIS degree.'],
+        ['SB-06', 'Unlicensed / Pirated Workstation Software', 'All workstation software must be backed by valid commercial licenses or audited open-source (FOSS) licenses.'],
+        ['SB-07', 'Photocopied Textbooks / Copyright Infringement', 'Zero photocopied textbooks on library shelves (RA 8293 Secs. 177/188 & CMO No. 22, s. 2021 Sec. 6.a.1).'],
+    ];
+
+    private const SUPPLEMENTAL_CHECKS = [
+        ['GUIDANCE_AND_SAS_CMO_09_S2013', 'SAS_RA_10173_DPO', 'RA 10173: Registered Data Protection Officer (DPO) & NPC Certificate', 'ALL'],
+        ['GUIDANCE_AND_SAS_CMO_09_S2013', 'SAS_RA_11313_CODI', 'RA 11313: Safe Spaces Act CODI & Grievance Intake Flowchart', 'ALL'],
+        ['GUIDANCE_AND_SAS_CMO_09_S2013', 'SAS_RA_11036_MENTAL', 'RA 11036: Institutional Mental Health Policy & Referral Protocol', 'ALL'],
+        ['GUIDANCE_AND_SAS_CMO_09_S2013', 'SAS_CLINIC_9PM_MOAS', 'Campus Clinic covering up to 9:00 PM dismissal, Dental MOA & Notarized Hospital Emergency MOA', 'ALL'],
+        ['PRACTICUM_OJT', 'OJT_GP_LOIS_IAB', 'CMO 104 s. 2017 (GP): 2-3 OJT Letters of Intent (LOIs) + Industry Advisory Board (IAB) Charter', 'GP'],
+        ['PRACTICUM_OJT', 'OJT_GR_MOAS_INSURANCE', 'CMO 104 s. 2017 (GR/Renewal): Active Notarized OJT MOAs + Student Group Accident Insurance', 'GR_OR_RENEWAL'],
+    ];
+
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -112,6 +131,22 @@ final class InstrumentEngineService
              SELECT ?, section_id, \'PENDING\', \'NONE\' FROM instrument_sections'
         );
         $ins->execute([$applicationId]);
+
+        $blk = $this->pdo->prepare(
+            'INSERT IGNORE INTO application_statutory_blockers (application_id, blocker_code, blocker_name, rule_summary, status)
+             VALUES (?, ?, ?, ?, \'UNVERIFIED\')'
+        );
+        foreach (self::STATUTORY_BLOCKERS as [$code, $name, $rule]) {
+            $blk->execute([$applicationId, $code, $name, $rule]);
+        }
+
+        $sup = $this->pdo->prepare(
+            'INSERT IGNORE INTO application_supplemental_checks (application_id, parent_section_code, check_code, label, required_stage, status)
+             VALUES (?, ?, ?, ?, ?, \'PENDING\')'
+        );
+        foreach (self::SUPPLEMENTAL_CHECKS as [$parentCode, $chkCode, $label, $stage]) {
+            $sup->execute([$applicationId, $parentCode, $chkCode, $label, $stage]);
+        }
     }
 
     public function assignLeadApplication(int $applicationId, ?int $leadApplicationId): void
@@ -250,5 +285,181 @@ final class InstrumentEngineService
         }
 
         return $out;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listStatutoryBlockers(int $applicationId): array
+    {
+        $this->ensureApplicationInstrument($applicationId);
+        $appStmt = $this->pdo->prepare('SELECT institution_id FROM applications WHERE application_id = ?');
+        $appStmt->execute([$applicationId]);
+        $institutionId = (int) $appStmt->fetchColumn();
+
+        $permitStatus = [];
+        $pStmt = $this->pdo->prepare(
+            'SELECT permit_type, status, is_provisional, expiry_date FROM statutory_permits WHERE institution_id = ?'
+        );
+        $pStmt->execute([$institutionId]);
+        foreach ($pStmt->fetchAll() as $p) {
+            $permitStatus[(string) $p['permit_type']] = $p;
+        }
+
+        $permitMap = [
+            'SB-01' => 'SEC',
+            'SB-02' => 'TCT_OR_LEASE',
+            'SB-03' => 'LGU_EDUC_OCCUPANCY',
+        ];
+
+        $stmt = $this->pdo->prepare(
+            'SELECT blocker_id, blocker_code, blocker_name, rule_summary, status, evidence_ref
+             FROM application_statutory_blockers WHERE application_id = ? ORDER BY blocker_code ASC'
+        );
+        $stmt->execute([$applicationId]);
+
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $code = (string) $row['blocker_code'];
+            $effective = (string) $row['status'];
+            if (isset($permitMap[$code])) {
+                $pType = $permitMap[$code];
+                $p = $permitStatus[$pType] ?? null;
+                if ($p === null || (int) $p['is_provisional'] === 1 || $p['status'] !== 'VERIFIED') {
+                    $effective = 'BLOCKED';
+                } elseif ($p['expiry_date'] !== null && (string) $p['expiry_date'] < gmdate('Y-m-d')) {
+                    $effective = 'BLOCKED';
+                } else {
+                    $effective = 'CLEARED';
+                }
+            }
+            $row['effective_status'] = $effective;
+            $out[] = $row;
+        }
+
+        return $out;
+    }
+
+    public function updateStatutoryBlocker(
+        int $applicationId,
+        string $blockerCode,
+        string $status,
+        ?string $evidenceRef,
+        int $actorId
+    ): void {
+        if (!in_array($status, ['UNVERIFIED', 'CLEARED', 'BLOCKED'], true)) {
+            throw new RuntimeException('Invalid statutory blocker status.', 422);
+        }
+        $cleanRef = $evidenceRef !== null ? trim($evidenceRef) : '';
+        if ($cleanRef !== '' && !str_starts_with($cleanRef, 'https://')) {
+            throw new RuntimeException('Evidence reference URL must use https://.', 422);
+        }
+        $this->ensureApplicationInstrument($applicationId);
+        $upd = $this->pdo->prepare(
+            'UPDATE application_statutory_blockers
+             SET status = ?, evidence_ref = ?, updated_by_officer_id = ?
+             WHERE application_id = ? AND blocker_code = ?'
+        );
+        $upd->execute([$status, $cleanRef !== '' ? $cleanRef : null, $actorId, $applicationId, strtoupper(trim($blockerCode))]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function listSupplementalChecks(int $applicationId): array
+    {
+        $this->ensureApplicationInstrument($applicationId);
+        $stmt = $this->pdo->prepare(
+            'SELECT check_id, parent_section_code, check_code, label, required_stage, status, evidence_ref
+             FROM application_supplemental_checks WHERE application_id = ? ORDER BY check_id ASC'
+        );
+        $stmt->execute([$applicationId]);
+        return $stmt->fetchAll();
+    }
+
+    public function updateSupplementalCheck(
+        int $applicationId,
+        string $checkCode,
+        string $status,
+        ?string $evidenceRef,
+        int $actorId
+    ): void {
+        if (!in_array($status, ['PENDING', 'COMPLIED', 'NOT_COMPLIED'], true)) {
+            throw new RuntimeException('Invalid supplemental check status.', 422);
+        }
+        $cleanRef = $evidenceRef !== null ? trim($evidenceRef) : '';
+        if ($cleanRef !== '' && !str_starts_with($cleanRef, 'https://')) {
+            throw new RuntimeException('Evidence reference URL must use https://.', 422);
+        }
+        $this->ensureApplicationInstrument($applicationId);
+        $upd = $this->pdo->prepare(
+            'UPDATE application_supplemental_checks
+             SET status = ?, evidence_ref = ?, updated_by_officer_id = ?
+             WHERE application_id = ? AND check_code = ?'
+        );
+        $upd->execute([$status, $cleanRef !== '' ? $cleanRef : null, $actorId, $applicationId, strtoupper(trim($checkCode))]);
+    }
+
+    /**
+     * @return array{
+     *   gate4_eligible: bool,
+     *   statutory_blockers: list<array<string, mixed>>,
+     *   cmo_deficiencies: list<array<string, mixed>>,
+     *   qa_advisories: list<array<string, mixed>>
+     * }
+     */
+    public function evaluateReadiness(int $applicationId): array
+    {
+        $appStmt = $this->pdo->prepare('SELECT stage FROM applications WHERE application_id = ?');
+        $appStmt->execute([$applicationId]);
+        $stage = (string) $appStmt->fetchColumn();
+
+        $blockers = [];
+        foreach ($this->listStatutoryBlockers($applicationId) as $b) {
+            if ($b['effective_status'] !== 'CLEARED') {
+                $blockers[] = $b;
+            }
+        }
+
+        $deficiencies = [];
+        $advisories = [];
+        foreach ($this->listInstrumentRows($applicationId) as $r) {
+            if ($r['effective_status'] !== 'COMPLIED' || $r['effective_severity'] === 'CMO_DEFICIENCY') {
+                $deficiencies[] = [
+                    'source' => 'INSTRUMENT_ROW',
+                    'code' => $r['section_code'],
+                    'label' => $r['title'],
+                    'status' => $r['effective_status'],
+                ];
+            } elseif ($r['effective_severity'] === 'QA_ADVISORY') {
+                $advisories[] = [
+                    'code' => $r['section_code'],
+                    'label' => $r['title'],
+                    'notes' => $r['evidence_notes'] ?? '',
+                ];
+            }
+        }
+
+        foreach ($this->listSupplementalChecks($applicationId) as $chk) {
+            $req = (string) $chk['required_stage'];
+            $applies = $req === 'ALL'
+                || ($req === 'GP' && $stage === 'GP')
+                || ($req === 'GR_OR_RENEWAL' && in_array($stage, ['GR', 'RENEWAL'], true));
+            if ($applies && $chk['status'] !== 'COMPLIED') {
+                $deficiencies[] = [
+                    'source' => 'SUPPLEMENTAL_CHECK',
+                    'code' => $chk['check_code'],
+                    'label' => $chk['label'],
+                    'status' => $chk['status'],
+                ];
+            }
+        }
+
+        return [
+            'gate4_eligible' => $blockers === [] && $deficiencies === [],
+            'statutory_blockers' => $blockers,
+            'cmo_deficiencies' => $deficiencies,
+            'qa_advisories' => $advisories,
+        ];
     }
 }
