@@ -33,10 +33,10 @@ Task 3: VaultController (/vault SSR UI) + Live HTTP E2E & Dev Migration (RQAT-25
 
 ### Phase 1: Schema, Hygiene Scanner & Vault Core (`RQAT-25`–`RQAT-28`)
 - [x] Task 1: Migration `003_epic5_artifact_vault.sql`, gitignored `storage/`, and `HygieneScannerService` (`RQAT-27`)
-- [ ] Task 2: `ArtifactVaultService` (3-Class Registry, `FM-001`/`FM-002` `.docx` gen, PDF lock, `OBSOLETE` archiving) (`RQAT-25`, `RQAT-26`, `RQAT-28`)
+- [x] Task 2: `ArtifactVaultService` (3-Class Registry, `FM-001`/`FM-002` `.docx` gen, PDF lock, `OBSOLETE` archiving) (`RQAT-25`, `RQAT-26`, `RQAT-28`)
 
 ### Checkpoint: Vault Core & Hygiene Gate
-- [ ] `check-fast.ps1`, `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
+- [x] `check-fast.ps1`, `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
 
 ### Phase 2: Vault Web UI & Live E2E (`RQAT-25`–`RQAT-28`)
 - [ ] Task 3: `VaultController` (`/vault` SSR UI), `VaultHttpTest`, and `actscolleges_rqat_dev` migration (`RQAT-25`–`RQAT-28`)

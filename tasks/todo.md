@@ -37,13 +37,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `ArtifactVaultService` covering `LST-001`–`LST-003` artifact registration with strict doc-code regex validation, Option-A `FM-001`/`FM-002` `.docx` generation via `rqat_engine.py sanitize` (enforcing `sign_off_date <= effective_date`), upload scanning, Read-Only PDF release locking, atomic `OBSOLETE` archiving of superseded revisions, and filtered `listActiveSubmissionArtifacts()`.
 
 **Acceptance criteria:**
-- [ ] Enforces `ACTS-[UNIT]-[DOCTYPE]-[NNN]` for `maintained_doc` (`LST-001`) and `ACTS-YYYY-LTR/MEM/MOA-NNN` for `executed_legal_instrument` (`LST-002`), while accepting `immutable_primary_record` (`LST-003`).
-- [ ] Generates clean `FM-001`/`FM-002` `.docx` files and rejects `sign_off_date > effective_date`.
-- [ ] Blocks `releasePdf()` for `HYGIENE_BLOCKED` revisions, marks prior `RELEASED_PDF` revisions `OBSOLETE`, and excludes `DRAFT`/`HYGIENE_BLOCKED`/`OBSOLETE` from `listActiveSubmissionArtifacts()`.
+- [x] Enforces `ACTS-[UNIT]-[DOCTYPE]-[NNN]` for `maintained_doc` (`LST-001`) and `ACTS-YYYY-LTR/MEM/MOA-NNN` for `executed_legal_instrument` (`LST-002`), while accepting `immutable_primary_record` (`LST-003`).
+- [x] Generates clean `FM-001`/`FM-002` `.docx` files and rejects `sign_off_date > effective_date`.
+- [x] Blocks `releasePdf()` for `HYGIENE_BLOCKED` revisions, marks prior `RELEASED_PDF` revisions `OBSOLETE`, and excludes `DRAFT`/`HYGIENE_BLOCKED`/`OBSOLETE` from `listActiveSubmissionArtifacts()`.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter ArtifactVaultHygieneTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter ArtifactVaultHygieneTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 1
 
@@ -57,8 +57,8 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 1–2 (Vault Core & Hygiene Gate)
-- [ ] `check-fast.ps1` passes with `0` findings
-- [ ] `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
+- [x] `check-fast.ps1` passes with `0` findings
+- [x] `migrate.php --env=test`, `HygieneScannerTest`, and `ArtifactVaultHygieneTest` pass
 
 ---
 

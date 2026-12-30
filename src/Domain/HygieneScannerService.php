@@ -36,7 +36,9 @@ final class HygieneScannerService
      * @return array{output: string, sha256: string, size: int}
      */
     public function sanitizeDocx(
-        string $templatePath,
+        string $templateFamily,
+        string $sizeName,
+        string $orientation,
         string $outputPath,
         array $replacements,
         string $unit,
@@ -45,28 +47,36 @@ final class HygieneScannerService
         string $revNo,
         string $effectiveDate
     ): array {
-        if (!is_file($templatePath)) {
-            throw new RuntimeException('Official template not found.', 404);
+        $inputPath = tempnam(sys_get_temp_dir(), 'rqat_gen_');
+        if ($inputPath === false) {
+            throw new RuntimeException('Unable to create temporary input JSON.', 500);
+        }
+        $payload = array_merge([
+            'doc_code' => $docCode,
+            'title' => $title,
+            'unit' => $unit,
+            'rev' => $revNo,
+            'effective_date' => $effectiveDate,
+        ], $replacements);
+
+        file_put_contents($inputPath, json_encode($payload, JSON_THROW_ON_ERROR));
+        try {
+            $res = $this->runPython([
+                'generate',
+                '--template', $templateFamily,
+                '--size', $sizeName,
+                '--orientation', $orientation,
+                '--input', $inputPath,
+                '--out', $outputPath,
+            ]);
+        } finally {
+            if (is_file($inputPath)) {
+                unlink($inputPath);
+            }
         }
 
-        $args = [
-            'sanitize',
-            '--template', $templatePath,
-            '--output', $outputPath,
-            '--unit', $unit,
-            '--doc-code', $docCode,
-            '--title', $title,
-            '--rev', $revNo,
-            '--effective-date', $effectiveDate,
-        ];
-        if ($replacements !== []) {
-            $args[] = '--replacements-json';
-            $args[] = json_encode($replacements, JSON_THROW_ON_ERROR);
-        }
-
-        $res = $this->runPython($args);
         if ($res['exit'] !== 0 || !is_file($outputPath)) {
-            throw new RuntimeException('Template sanitization failed: ' . ($res['stderr'] !== '' ? $res['stderr'] : $res['stdout']), 500);
+            throw new RuntimeException('Template generation failed: ' . ($res['stderr'] !== '' ? $res['stderr'] : $res['stdout']), 500);
         }
 
         $hash = hash_file('sha256', $outputPath);
