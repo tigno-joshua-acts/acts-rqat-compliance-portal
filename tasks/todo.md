@@ -119,13 +119,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement MySQL-backed `RateLimiter` and `AuthService` covering invite-only activation (`48h` one-time token + password `>= 12` chars + live TOTP verification), Argon2id login with anti-enumeration errors, zero-email password recovery, and deactivation/handover revocation.
 
 **Acceptance criteria:**
-- [ ] Blocks public registration and expired/reused activation tokens, requiring password (`>= 12` chars, Argon2id) plus live TOTP verification during activation with zero outbound emails.
-- [ ] Enforces `<= 10` failed login/recovery attempts per 15 minutes (`429`) per `login_id` and IP with identical generic error responses.
-- [ ] Completes zero-email password reset (TOTP + 1 recovery code OR admin 15m reset token) and revokes active sessions on reset or deactivation while preserving officer records.
+- [x] Blocks public registration and expired/reused activation tokens, requiring password (`>= 12` chars, Argon2id) plus live TOTP verification during activation with zero outbound emails.
+- [x] Enforces `<= 10` failed login/recovery attempts per 15 minutes (`429`) per `login_id` and IP with identical generic error responses.
+- [x] Completes zero-email password reset (TOTP + 1 recovery code OR admin 15m reset token) and revokes active sessions on reset or deactivation while preserving officer records.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter AuthLifecycleTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter AuthLifecycleTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 3, Task 4
 
