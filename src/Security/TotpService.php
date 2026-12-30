@@ -71,7 +71,8 @@ final class TotpService
 
     public function buildOtpAuthUri(string $loginId, string $base32Secret, string $issuer = 'ACTSRQAT'): string
     {
-        $label = strlen($loginId) > 20 ? substr($loginId, 0, 20) : $loginId;
+        $cleanLogin = preg_replace('/[^A-Za-z0-9._@-]/', '', $loginId) ?? 'officer';
+        $label = strlen($cleanLogin) > 18 ? substr($cleanLogin, 0, 18) : $cleanLogin;
         return 'otpauth://totp/' . rawurlencode($issuer . ':' . $label)
             . '?secret=' . rawurlencode($base32Secret)
             . '&issuer=' . rawurlencode($issuer);

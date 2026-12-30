@@ -143,13 +143,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `SessionManager` (server-validated `auth_sessions`, `30m` idle / `8h` absolute expiry, `HttpOnly`/`SameSite=Lax`/`Secure` cookie flags, `step_up_verified_at`) and `HttpGuard` (CSP/security headers, `hash_equals` CSRF check, 8-role RBAC guard, and 5-minute step-up enforcement).
 
 **Acceptance criteria:**
-- [ ] Enforces `30m` idle / `8h` absolute server-validated sessions (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS), CSRF validation on mutations, and `CSP: default-src 'self'` headers.
-- [ ] Enforces least-privilege permissions across all 8 roles (`403` on unauthorized or `MOCK_EVALUATOR_READONLY` mutations) and binds actions strictly to server-authenticated `officer_id`.
-- [ ] Requires `step_up_verified_at <= 300s` (`403 STEP_UP_REQUIRED`) for invite/reset issuance, TOTP reset, role edits, and signatory updates.
+- [x] Enforces `30m` idle / `8h` absolute server-validated sessions (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS), CSRF validation on mutations, and `CSP: default-src 'self'` headers.
+- [x] Enforces least-privilege permissions across all 8 roles (`403` on unauthorized or `MOCK_EVALUATOR_READONLY` mutations) and binds actions strictly to server-authenticated `officer_id`.
+- [x] Requires `step_up_verified_at <= 300s` (`403 STEP_UP_REQUIRED`) for invite/reset issuance, TOTP reset, role edits, and signatory updates.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter SessionRbacTest`
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter SessionRbacTest`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
 
 **Dependencies:** Task 5
 
@@ -164,8 +164,8 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 4–6 (Zero-Email Auth, TOTP & RBAC)
-- [ ] Full `tests/run.php` suite passes all auth, TOTP replay, rate-limit `429`, CSRF `403`, step-up `403`, and 8-role RBAC tests
-- [ ] Zero `mail()` or SMTP dependencies exist anywhere in `portal/`
+- [x] Full `tests/run.php` suite passes all auth, TOTP replay, rate-limit `429`, CSRF `403`, step-up `403`, and 8-role RBAC tests
+- [x] Zero `mail()` or SMTP dependencies exist anywhere in `portal/`
 
 ---
 

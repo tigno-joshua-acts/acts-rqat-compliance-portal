@@ -58,10 +58,10 @@ Task 9: Roster, Institution & Application/Fee UI + Live HTTP E2E Suite (RQAT-9â€
 ### Phase 2: Zero-Email Auth, Mandatory RFC 6238 TOTP & Server-Side RBAC (`RQAT-41`, `RQAT-42`, `RQAT-43`)
 - [x] Task 4: RFC 6238 TOTP engine, AES-256-GCM crypto, and offline SVG QR renderer (`RQAT-42`)
 - [x] Task 5: Zero-email invite activation, Argon2id login, rate limiter, and password recovery (`RQAT-41`)
-- [ ] Task 6: Hardened sessions, CSRF, 5-minute step-up, and server-side RBAC guards (`RQAT-43`)
+- [x] Task 6: Hardened sessions, CSRF, 5-minute step-up, and server-side RBAC guards (`RQAT-43`)
 
 ### Checkpoint: Zero-Email Auth, TOTP & RBAC
-- [ ] Full auth, TOTP replay, rate-limit `429`, CSRF `403`, step-up `403`, and 8-role RBAC tests pass against `actscolleges_rqat_test`
+- [x] Full auth, TOTP replay, rate-limit `429`, CSRF `403`, step-up `403`, and 8-role RBAC tests pass against `actscolleges_rqat_test`
 
 ### Phase 3: Institutional Governance Domain & Server-Rendered Web UI (`RQAT-9`, `RQAT-11`, `RQAT-12`)
 - [ ] Task 7: Statutory permits, signatory, modality guardrails, and CHED fee/bond services (`RQAT-9`, `RQAT-11`, `RQAT-12`)
