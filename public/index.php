@@ -66,6 +66,8 @@ try {
     $wfSvc = new App\Domain\CommitteeWorkflowService($pdo);
     $expSvc = new App\Domain\GovernanceExpiryService($pdo);
     $wfCtrl = new App\Http\WorkflowController($wfSvc, $expSvc, $intake);
+    $rmSvc = new App\Domain\GrRoadmapService($pdo);
+    $rmCtrl = new App\Http\RoadmapController($rmSvc, $intake);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
@@ -232,6 +234,12 @@ try {
         $send($wfCtrl->handleClearance($session, $_POST));
     } elseif ($uriPath === '/workflow/bot-expiry' && $method === 'POST') {
         $send($wfCtrl->handleBotExpiry($session, $_POST));
+    } elseif ($uriPath === '/roadmap' && $method === 'GET') {
+        echo $rmCtrl->showWorkspace($session, (int) ($_GET['application_id'] ?? 0));
+    } elseif ($uriPath === '/roadmap/pre-issuance' && $method === 'POST') {
+        $send($rmCtrl->handlePreIssuancePost($session, $_POST));
+    } elseif ($uriPath === '/roadmap/gr-cqi' && $method === 'POST') {
+        $send($rmCtrl->handleGrCqiPost($session, $_POST));
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);

@@ -1,29 +1,27 @@
-# Implementation Plan: `epic-6-committee-workflow` (`RQAT-6`)
+# Implementation Plan: `epic-8-gr-roadmap` (`RQAT-8`)
 
-- **Spec:** [SPEC-epic-6-committee-workflow.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-6-committee-workflow.md)
-- **Jira:** `RQAT-6` (Stories 6.1–6.4)
+- **Spec:** [SPEC-epic-8-gr-roadmap.md](file:///c:/2026RQAT/portal/spec/SPEC-epic-8-gr-roadmap.md)
+- **Jira:** `RQAT-8` (Stories 8.1–8.4)
 
 ## Architecture & Components
 
-1. **Database Schema (`sql/migrations/006_epic6_committee_workflow.sql`):**
-   - `workflow_items` (`application_id` FK `BIGINT UNSIGNED`, `artifact_id` FK nullable, `title`, `origin_unit`, `lead_pic_officer_id` FK, `joint_pic_officer_ids_json`, `current_gate` `1..5`, `gate_status`, `working_drive_url`).
-   - `workflow_gate_logs` (`workflow_item_id` FK, `gate_no`, `action` `ADVANCE|CHANGES_REQUESTED|GATE_HOLD|CLEARED`, `actor_officer_id` FK, `remarks`, `created_at`).
-   - `committee_meetings` (`application_id` FK, `meeting_date`, `agenda`, `attendance_json`, `gate_hold_active`, `hold_reason`, `chair_officer_id` FK).
-   - `gate_clearances` (`application_id` FK UNIQUE, `cleared_by_officer_id` FK, `counter_signed_by_officer_id` FK nullable, `summary_json`, `cleared_at`).
-   - `bot_ratification_items` (`application_id` FK, `category` `CURRICULUM|TOSF|IPR|FDP|CAPEX|LAC`, `item_title`, `omnibus_resolution_no`, `status` `PENDING|RATIFIED`, `ratified_at`).
-   - `compliance_expiry_items` (`application_id` FK nullable, `item_type`, `reference_no`, `notarized`, `expiry_date`, `notes`).
+1. **Database Schema (`sql/migrations/007_epic8_gr_roadmap.sql`):**
+   - `pre_issuance_conversions` (`application_id` FK `BIGINT UNSIGNED`, `full_name`, `role_label`, `commitment_ref`, `notarized_contract_ref`, `resignation_clearance_ref`, `file_201_ref`, `payroll_plantilla_ref`, `status` `PENDING|CONVERTED`).
+   - `annual_rollout_milestones` (`application_id` FK, `academic_year`, `year_level`, `equipment_serial_verified`, `equipment_serial_numbers`, `library_titles_added`, `faculty_masters_milestone_met`, `student_accident_insurance_active`, `renewal_window_date`, `status` `PENDING|COMPLIED`).
+   - `gr_conversion_checklists` (`application_id` FK UNIQUE, `capstone_outputs_verified`, `defense_panel_records_verified`, `notarized_ojt_moas_verified`, `audited_fs_3yr_verified`, `stakeholder_fee_consultation_verified`).
+   - `cqi_loop_records` (`application_id` FK, `academic_year`, `po_code`, `target_pct`, `attained_pct`, `action_taken`, `remeasurement_pct`, `committee_minutes_ref`, `research_budget_pct`, `graduate_employment_rate_pct`, `employer_satisfaction_score`).
 
-2. **Domain Services (`src/Domain/`):**
-   - `CommitteeWorkflowService`: 5-gate state machine, Joint-PIC single draft, `Changes Requested` loop-back, 4-rule dual-hat anti-self-review cross-router (`GATE_ROUTING_CONFLICT` guard), cross-module Gate 4 readiness aggregator, committee meetings/holds, and 1-Page Gate Clearance generator.
-   - `GovernanceExpiryService`: Omnibus BOT batching & ratification, notarization tracking, and `90/60/30`-day + `EXPIRED` alert computation.
+2. **Domain Service (`src/Domain/GrRoadmapService.php`):**
+   - `pre_issuance_conversions` CRUD & `evaluatePreIssuanceGate()`
+   - `annual_rollout_milestones` CRUD & `evaluateAnnualRollout()`
+   - `gr_conversion_checklists` CRUD & `evaluateGrConversionReadiness()` (enforcing `5,000` titles, `100%` Master's faculty, physical GPU/specialized labs, Capstone/OJT/AFS checks)
+   - `cqi_loop_records` CRUD & `evaluateCqiLoop()` (`2-5%` research budget + closing-the-loop actions)
 
-3. **HTTP Layer (`src/Http/WorkflowController.php`, `public/index.php`, `src/Http/LayoutView.php`):**
-   - Server-rendered CSP-safe views under `/workflow` with RBAC, CSRF, and TOTP step-up on Gate 4 clearance/hold.
+3. **HTTP Layer (`src/Http/RoadmapController.php`, `public/index.php`, `src/Http/LayoutView.php`):**
+   - Server-rendered CSP-safe views under `/roadmap` with RBAC + CSRF enforcement on all mutations.
 
 ## Implementation Order & Checkpoints
 
-1. **Task 1 (Stories 6.1–6.3):** Migration `006_epic6_committee_workflow.sql` + `CommitteeWorkflowService` + `CommitteeWorkflowTest`.
-2. **Task 2 (Story 6.4):** `GovernanceExpiryService` + `BotExpiryWatchTest`.
-3. **Checkpoint 1:** Run `check-fast.ps1` + `tests/run.php`.
-4. **Task 3 (HTTP + E2E):** `WorkflowController`, `/workflow*` routes in `public/index.php`, nav link in `LayoutView.php`, and `WorkflowHttpTest`.
-5. **Checkpoint 2 (Final):** Run `check-fast.ps1`, `migrate.php --env=dev`, `tests/run.php`, update `CONSTRAINTS.md`, commit + push to `origin/main`, and sync Jira `RQAT-6` & child stories to `Done`.
+1. **Task 1 (Stories 8.1–8.4):** Migration `007_epic8_gr_roadmap.sql` + `GrRoadmapService` + `GrRoadmapTest`.
+2. **Task 2 (HTTP + E2E):** `RoadmapController`, `/roadmap*` routes in `public/index.php`, nav link in `LayoutView.php`, and `RoadmapHttpTest`.
+3. **Checkpoint (Final):** Run `check-fast.ps1`, `migrate.php --env=dev`, `tests/run.php`, update `CONSTRAINTS.md`, commit + push to `origin/main`, and sync Jira `RQAT-8` & child stories to `Done`.
