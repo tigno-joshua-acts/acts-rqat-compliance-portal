@@ -11,13 +11,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Create the untracked-secret environment template, `check-fast.ps1` quality gate (enforcing `php -l`, `declare(strict_types=1);`, floor guards, and per-file `rqat_engine.py audit`), PDO `utf8mb4` bootstrapper, zero-leak `/api/health.php`, and the `tests/run.php` test harness runner.
 
 **Acceptance criteria:**
-- [ ] `check-fast.ps1` validates `php -l`, `declare(strict_types=1);`, floor rules (zero `@` suppression, `mail()`, stubs), and per-file `rqat_engine.py audit` in `< 5s`, failing on a deliberate violation and passing on a clean control.
-- [ ] `bootstrap.php` loads `~/secrets/rqat/.env.*` or untracked `portal/.env` and creates `utf8mb4` PDO connections with `PDO::ATTR_EMULATE_PREPARES => false`.
-- [ ] `/api/health.php` returns generic `200 {"status":"ok"}` or zero-leak `503` without credentials, hostnames, or stack traces.
+- [x] `check-fast.ps1` validates `php -l`, `declare(strict_types=1);`, floor rules (zero `@` suppression, `mail()`, stubs), and per-file `rqat_engine.py audit` in `< 5s`, failing on a deliberate violation and passing on a clean control.
+- [x] `bootstrap.php` loads `~/secrets/rqat/.env.*` or untracked `portal/.env` and creates `utf8mb4` PDO connections with `PDO::ATTR_EMULATE_PREPARES => false`.
+- [x] `/api/health.php` returns generic `200 {"status":"ok"}` or zero-leak `503` without credentials, hostnames, or stack traces.
 
 **Verification:**
-- [ ] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
-- [ ] Test runner: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
+- [x] Gate check: `powershell -ExecutionPolicy Bypass -File c:\2026RQAT\portal\scripts\check-fast.ps1`
+- [x] Test runner: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php`
 
 **Dependencies:** None
 
@@ -37,13 +37,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Implement `scripts/migrate.php` with SHA-256 checksum drift detection and author `001_epic1_governance_and_auth.sql` defining all 14 Epic 1 tables in `actscolleges_rqat_*` (`utf8mb4_unicode_ci`).
 
 **Acceptance criteria:**
-- [ ] `migrate.php --env=test` creates all 14 Epic 1 tables in `actscolleges_rqat_test` (`utf8mb4_unicode_ci`) and records SHA-256 checksums in `schema_migrations`.
-- [ ] Repeat execution applies `0` migrations cleanly while any checksum mismatch raises a non-zero drift error.
-- [ ] Foreign keys prevent deleting `officers` rows referenced by role assignments or security audit records.
+- [x] `migrate.php --env=test` creates all 14 Epic 1 tables in `actscolleges_rqat_test` (`utf8mb4_unicode_ci`) and records SHA-256 checksums in `schema_migrations`.
+- [x] Repeat execution applies `0` migrations cleanly while any checksum mismatch raises a non-zero drift error.
+- [x] Foreign keys prevent deleting `officers` rows referenced by role assignments or security audit records.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter MigrationTest`
-- [ ] Repeat check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\migrate.php --env=test` (twice)
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter MigrationTest`
+- [x] Repeat check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\migrate.php --env=test` (twice)
 
 **Dependencies:** Task 1
 
@@ -61,13 +61,13 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 **Description:** Build `RosterRepository` and idempotent `scripts/seed.php` loading `IICT` & `IMPS`, all 18 ACTS officers, 12 PIC deliverable mappings, committee roles, and `dual_hat_conflict_keys` from `acts_profile.json`, plus one-time CLI bootstrap activation for `TIGNO, JOSHUA`.
 
 **Acceptance criteria:**
-- [ ] `seed.php` idempotently populates `IICT` & `IMPS`, 18 ACTS officers, 12 PIC deliverable mappings, committee roles, and `dual_hat_conflict_keys` from `acts_profile.json`.
-- [ ] Supports multi-role officers without duplicate officer rows and exposes dual-hat conflict keys for downstream anti-self-review routing.
-- [ ] Prints a single-use 48h CLI activation token/URL for bootstrap `MIS_ADMIN` (`TIGNO, JOSHUA`) storing only `SHA-256(token)` with zero hardcoded passwords.
+- [x] `seed.php` idempotently populates `IICT` & `IMPS`, 18 ACTS officers, 12 PIC deliverable mappings, committee roles, and `dual_hat_conflict_keys` from `acts_profile.json`.
+- [x] Supports multi-role officers without duplicate officer rows and exposes dual-hat conflict keys for downstream anti-self-review routing.
+- [x] Prints a single-use 48h CLI activation token/URL for bootstrap `MIS_ADMIN` (`TIGNO, JOSHUA`) storing only `SHA-256(token)` with zero hardcoded passwords.
 
 **Verification:**
-- [ ] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter RosterSeedTest`
-- [ ] Runtime check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\seed.php --env=test`
+- [x] Tests pass: `D:\xampp\php\php.exe c:\2026RQAT\portal\tests\run.php --filter RosterSeedTest`
+- [x] Runtime check: `D:\xampp\php\php.exe c:\2026RQAT\portal\scripts\seed.php --env=test`
 
 **Dependencies:** Task 2
 
@@ -82,8 +82,8 @@ Source plan: `c:\2026RQAT\portal\tasks\plan.md` | Source spec: `c:\2026RQAT\port
 ---
 
 ### Checkpoint: After Tasks 1–3 (Foundation & Roster)
-- [ ] `check-fast.ps1` passes with `0` syntax, floor, or Silent-QA findings
-- [ ] `migrate.php --env=test` and `seed.php --env=test` run idempotently and Tasks 1–3 tests pass
+- [x] `check-fast.ps1` passes with `0` syntax, floor, or Silent-QA findings
+- [x] `migrate.php --env=test` and `seed.php --env=test` run idempotently and Tasks 1–3 tests pass
 
 ---
 

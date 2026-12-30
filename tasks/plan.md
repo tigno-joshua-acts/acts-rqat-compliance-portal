@@ -48,12 +48,12 @@ Task 9: Roster, Institution & Application/Fee UI + Live HTTP E2E Suite (RQAT-9�
 ## Task List
 
 ### Phase 1: Foundation, Migrations & Dual-Hat Roster (`RQAT-10`)
-- [ ] Task 1: Fast quality gate, env/PDO bootstrap, and zero-leak health probe
-- [ ] Task 2: Idempotent migration runner and Epic 1 MySQL schema
-- [ ] Task 3: Multi-institute roster, dual-hat matrix, and bootstrap admin seeder (`RQAT-10`)
+- [x] Task 1: Fast quality gate, env/PDO bootstrap, and zero-leak health probe
+- [x] Task 2: Idempotent migration runner and Epic 1 MySQL schema
+- [x] Task 3: Multi-institute roster, dual-hat matrix, and bootstrap admin seeder (`RQAT-10`)
 
 ### Checkpoint: Foundation & Roster
-- [ ] `check-fast.ps1` fails on deliberate violation and passes on clean control; `migrate.php --env=test` and Tasks 1–3 tests pass
+- [x] `check-fast.ps1` fails on deliberate violation and passes on clean control; `migrate.php --env=test` and Tasks 1–3 tests pass
 
 ### Phase 2: Zero-Email Auth, Mandatory RFC 6238 TOTP & Server-Side RBAC (`RQAT-41`, `RQAT-42`, `RQAT-43`)
 - [ ] Task 4: RFC 6238 TOTP engine, AES-256-GCM crypto, and offline SVG QR renderer (`RQAT-42`)
