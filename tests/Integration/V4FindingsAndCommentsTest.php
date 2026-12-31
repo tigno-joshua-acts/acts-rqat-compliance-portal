@@ -78,4 +78,27 @@ return [
         TestAssert::assertTrue(count($dashData['insights_feed']) <= 20, 'Dashboard insights_feed must be capped at 20');
         TestAssert::assertTrue(array_key_exists('resolved_at', $dashData['insights_feed'][0]), 'insights_feed items must expose resolved_at');
     },
+
+    'V4FindingsAndCommentsTest::testStandardizesChedRqatRemarksAsReviewInsight' => static function (): void {
+        $pdo = Database::pdo('test');
+        \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
+        (new V4MigrationService($pdo))->backfill();
+
+        $chairId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name = 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
+        $did = (int) $pdo->query('SELECT deliverable_id FROM v3_deliverables WHERE archived_at IS NULL LIMIT 1')->fetchColumn();
+
+        $tracker = new V4TrackerService($pdo);
+        $chedRemark = $tracker->addComment($did, $chairId, 'Blocker / Issue', '[CHED-NCR BSCS Eval Tool • Row 10] Observation: Missing proof.', ['CHAIRPERSON']);
+        $manualBlocker = $tracker->addComment($did, $chairId, 'Blocker / Issue', 'Manual blocking issue from QA.', ['CHAIRPERSON']);
+
+        $res = (new V4MigrationService($pdo))->backfill();
+        TestAssert::assertTrue(($res['rqat_remarks_standardized'] ?? 0) >= 1, 'Backfill must standardize CHED RQAT remarks to Review Insight');
+
+        $tagStmt = $pdo->prepare('SELECT tag FROM v4_deliverable_comments WHERE comment_id = ?');
+        $tagStmt->execute([(int) $chedRemark['comment_id']]);
+        TestAssert::assertSame('Review Insight', (string) $tagStmt->fetchColumn(), 'CHED RQAT remark must be standardized as Review Insight');
+
+        $tagStmt->execute([(int) $manualBlocker['comment_id']]);
+        TestAssert::assertSame('Blocker / Issue', (string) $tagStmt->fetchColumn(), 'Manual Blocker / Issue must remain Blocker / Issue');
+    },
 ];

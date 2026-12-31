@@ -48,6 +48,7 @@ final class V4MigrationService
             'insights_seeded' => $insightCount,
             'descriptions_seeded' => $this->seedRequirementDescriptions(),
             'raw_findings_seeded' => $this->seedRawEvaluationFindings(),
+            'rqat_remarks_standardized' => $this->standardizeRqatRemarksTag(),
             'drive_links_seeded' => $this->seedDriveLinks(),
         ];
     }
@@ -725,5 +726,17 @@ final class V4MigrationService
         }
 
         return ['deliverables' => $delivCount, 'mappings' => $mapCount, 'legacy_pruned' => $legacyPruned];
+    }
+
+    /**
+     * Standardizes CHED RQAT Team evaluation remarks as Review Insight in v4_deliverable_comments.
+     */
+    private function standardizeRqatRemarksTag(): int
+    {
+        $sql = "UPDATE v4_deliverable_comments
+                SET tag = 'Review Insight'
+                WHERE tag = 'Blocker / Issue'
+                  AND (body LIKE '[CHED-NCR %' OR body LIKE '[Not Complied]%' OR body LIKE '[ACTS-%')";
+        return $this->pdo->exec($sql) ?: 0;
     }
 }
