@@ -131,6 +131,7 @@ final class RosterAdminController
             . '<div class="roster-filters">'
             . '<div class="roster-field"><label for="rf-status">Status</label><select id="rf-status"><option value="">All</option><option value="active">Active</option><option value="pending">Pending Activation</option><option value="deactivated">Deactivated</option></select></div>'
             . '<div class="roster-field"><label for="rf-search">Search Officer</label><input id="rf-search" type="search" placeholder="Name, title, or dual-hat key..."></div>'
+            . '<span id="rf-live-count" class="muted-sm" aria-live="polite"></span>'
             . '</div>'
             . '<div>' . $instHtml . '</div></div>';
 
@@ -141,7 +142,7 @@ final class RosterAdminController
             . '<section class="panel-card" aria-label="Officer Roster Table">'
             . '<div class="panel-header"><h2>Committee Roster &amp; Officer Accounts</h2></div>'
             . '<div class="table-responsive-wrap"><table id="roster-table" class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Institute</th><th scope="col">Roles</th><th scope="col">Dual-Hat Keys</th><th scope="col">Status</th><th scope="col">Account Actions (Step-Up)</th></tr></thead>'
-            . '<tbody>' . $rowsHtml . '</tbody></table></div></section>'
+            . '<tbody>' . $rowsHtml . '<tr id="rf-empty-row" hidden><td colspan="6" class="muted">No officers match the current filter.</td></tr></tbody></table></div></section>'
             . '<section class="panel-card" aria-label="12 Institutional PIC Deliverable Mappings">'
             . '<div class="panel-header"><h2>12 Institutional PIC Deliverable Mappings</h2></div>'
             . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">PIC Code</th><th scope="col">Officer</th><th scope="col">Directive Ref</th><th scope="col">Assigned Part I / Part II Deliverables</th></tr></thead>'

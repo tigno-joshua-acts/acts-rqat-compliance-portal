@@ -51,7 +51,7 @@ final class LayoutView
                 . '<button type="submit" class="logout-btn">Logout</button>'
                 . '</form></div>';
         } else {
-            $userBar = '<div class="topbar-right"><span class="user-pill">CHED GP Compliance Workspace</span></div>';
+            $userBar = '<div class="topbar-right"><span class="topbar-context">CHED GP Compliance Workspace</span></div>';
         }
 
         $bodyCls = $session !== null ? '' : ' class="auth-page"';
@@ -60,7 +60,7 @@ final class LayoutView
             : '';
         $footerHtml = '<footer class="portal-footer">'
             . '<span>Asian Christian Technological School and Colleges, Inc. (Est. 2008) &bull; CHED-NCR Ref. No. 2026-11-16684</span>'
-            . '<span>Asia/Manila &bull; Jan 9 Internal Gate &bull; Jan 27, 2027 CHED Hard-Stop</span>'
+            . '<span>Asia/Manila &bull; Jan 9 Internal Gate &bull; Jan 27, 2027 CHED <span class="nowrap">Hard-Stop</span></span>'
             . '</footer>';
 
         $shellBody = $session !== null
@@ -71,7 +71,6 @@ final class LayoutView
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>' . self::e($title) . ' — ACTS Colleges RQAT Compliance Portal</title>'
             . '<link rel="icon" type="image/png" href="/assets/acts-seal.png">'
-            . '<link rel="stylesheet" href="/assets/bootstrap.min.css">'
             . '<link rel="stylesheet" href="/assets/app.css">'
             . '</head><body' . $bodyCls . '>'
             . '<a class="visually-hidden-focusable" href="#main-content">Skip to main content</a>'
@@ -101,28 +100,6 @@ final class LayoutView
             : '';
         return '<div class="screen-guide"><strong>Screen Guide: ' . self::e($heading) . '</strong> '
             . '<span>' . self::e($whatItDoes) . '</span>' . $nextHtml . '</div>';
-    }
-
-    public static function caseStepBar(int $applicationId, int $currentStep): string
-    {
-        $q = $applicationId > 0 ? '?application_id=' . $applicationId : '';
-        $steps = [
-            1 => ['1. Permits', '/institution'],
-            2 => ['2. Program', '/applications'],
-            3 => ['3. CHED Checklist', '/instrument' . $q],
-            4 => ['4. Numbers', '/calculators' . $q],
-            5 => ['5. Files', '/vault'],
-            6 => ['6. Approvals', '/workflow' . $q],
-            7 => ['7. Fix Findings', '/capa' . $q],
-        ];
-        $items = '';
-        foreach ($steps as $num => [$label, $url]) {
-            $cls = $num === $currentStep ? 'case-step case-step-active' : 'case-step';
-            $items .= '<a class="' . $cls . '" href="' . self::e($url) . '">' . self::e($label) . '</a>';
-        }
-        $caseLabel = $applicationId > 0 ? 'Active Case #' . $applicationId : 'Select a Program Case';
-        return '<div class="case-bar" aria-label="Case Progress"><span class="case-label">'
-            . self::e($caseLabel) . ':</span>' . $items . '</div>';
     }
 
     public static function personChip(string $fullName, string $subtitle = ''): string
