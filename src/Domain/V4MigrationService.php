@@ -578,4 +578,152 @@ final class V4MigrationService
         }
         return $cnt;
     }
+
+    /**
+     * Upserts the 104 streamlined deliverables and their exact Part -> Area -> Criteria mappings,
+     * and removes legacy ACTS-2026-LTR-* rows not in the streamlined baseline.
+     *
+     * @return array{deliverables: int, mappings: int, legacy_pruned: int}
+     */
+    public function seedStreamlinedBaseline(string $fixturePath): array
+    {
+        if (!is_file($fixturePath)) {
+            return ['deliverables' => 0, 'mappings' => 0, 'legacy_pruned' => 0];
+        }
+        $raw = file_get_contents($fixturePath);
+        if ($raw === false) {
+            return ['deliverables' => 0, 'mappings' => 0, 'legacy_pruned' => 0];
+        }
+        if (str_ends_with($fixturePath, '.gz')) {
+            $decodedRaw = gzdecode($raw);
+            if ($decodedRaw === false) {
+                throw new \RuntimeException('Unable to decompress streamlined seed fixture: ' . $fixturePath);
+            }
+            $raw = $decodedRaw;
+        }
+        $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        $items = $data['deliverables'] ?? [];
+        if (!is_array($items) || $items === []) {
+            return ['deliverables' => 0, 'mappings' => 0, 'legacy_pruned' => 0];
+        }
+
+        $this->ensureStatutoryBlockerSections();
+
+        $officerMap = [];
+        foreach ($this->pdo->query('SELECT officer_id, full_name FROM officers')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $officerMap[strtoupper((string) $row['full_name'])] = (int) $row['officer_id'];
+        }
+        $fallbackOfficerId = reset($officerMap) ?: 1;
+
+        $sectionMap = [];
+        foreach ($this->pdo->query('SELECT section_id, section_code FROM instrument_sections')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sectionMap[(string) $row['section_code']] = (int) $row['section_id'];
+        }
+
+        $upsertStmt = $this->pdo->prepare(
+            "INSERT INTO v3_deliverables (
+                deliverable_key, ltr_code, item_code, eval_area, finding_summary,
+                required_artifact, requirement_description, doc_code, eval_citation,
+                program_scope, task_type, lead_officer_id, co_owner_officer_id,
+                joint_role_hint, target_gate_date,
+                for_review_url, for_review_drive_id, finalized_url, finalized_drive_id
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                ltr_code = VALUES(ltr_code),
+                item_code = VALUES(item_code),
+                eval_area = VALUES(eval_area),
+                finding_summary = VALUES(finding_summary),
+                required_artifact = VALUES(required_artifact),
+                requirement_description = VALUES(requirement_description),
+                doc_code = VALUES(doc_code),
+                eval_citation = VALUES(eval_citation),
+                program_scope = VALUES(program_scope),
+                task_type = VALUES(task_type),
+                lead_officer_id = VALUES(lead_officer_id),
+                co_owner_officer_id = VALUES(co_owner_officer_id),
+                joint_role_hint = VALUES(joint_role_hint),
+                target_gate_date = VALUES(target_gate_date),
+                for_review_url = CASE WHEN for_review_url IS NULL OR TRIM(for_review_url) = '' THEN VALUES(for_review_url) ELSE for_review_url END,
+                for_review_drive_id = CASE WHEN for_review_drive_id IS NULL OR TRIM(for_review_drive_id) = '' THEN VALUES(for_review_drive_id) ELSE for_review_drive_id END,
+                finalized_url = CASE WHEN finalized_url IS NULL OR TRIM(finalized_url) = '' THEN VALUES(finalized_url) ELSE finalized_url END,
+                finalized_drive_id = CASE WHEN finalized_drive_id IS NULL OR TRIM(finalized_drive_id) = '' THEN VALUES(finalized_drive_id) ELSE finalized_drive_id END"
+        );
+
+        $idLookup = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE deliverable_key = ? LIMIT 1');
+        $delMapStmt = $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?');
+        $insMapStmt = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, section_id, program_code) VALUES (?, ?, ?)');
+
+        $delivCount = 0;
+        $mapCount = 0;
+        $keptKeys = [];
+
+        foreach ($items as $d) {
+            $key = (string) ($d['deliverable_key'] ?? '');
+            if ($key === '') {
+                continue;
+            }
+            $keptKeys[] = $key;
+            $leadName = strtoupper((string) ($d['lead_officer_name'] ?? ''));
+            $leadId = $officerMap[$leadName] ?? $fallbackOfficerId;
+            $coName = strtoupper((string) ($d['co_owner_officer_name'] ?? ''));
+            $coId = $coName !== '' ? ($officerMap[$coName] ?? null) : null;
+
+            $upsertStmt->execute([
+                $key,
+                (string) ($d['ltr_code'] ?? ''),
+                (string) ($d['item_code'] ?? ''),
+                (string) ($d['eval_area'] ?? ''),
+                (string) ($d['finding_summary'] ?? ''),
+                (string) ($d['required_artifact'] ?? ''),
+                $d['requirement_description'] ?? null,
+                (string) ($d['doc_code'] ?? ''),
+                (string) ($d['eval_citation'] ?? ''),
+                (string) ($d['program_scope'] ?? 'ALL'),
+                (string) ($d['task_type'] ?? 'DOCUMENT'),
+                $leadId,
+                $coId,
+                (string) ($d['joint_role_hint'] ?? ''),
+                (string) ($d['target_gate_date'] ?? '2027-01-09'),
+                (string) ($d['for_review_url'] ?? ''),
+                (string) ($d['for_review_drive_id'] ?? ''),
+                (string) ($d['finalized_url'] ?? ''),
+                (string) ($d['finalized_drive_id'] ?? ''),
+            ]);
+            $delivCount++;
+
+            $idLookup->execute([$key]);
+            $did = (int) ($idLookup->fetchColumn() ?: 0);
+            if ($did <= 0) {
+                continue;
+            }
+            $delMapStmt->execute([$did]);
+            foreach ($d['mappings'] ?? [] as $m) {
+                $secId = $sectionMap[(string) ($m['section_code'] ?? '')] ?? 0;
+                $prog = (string) ($m['program_code'] ?? '');
+                if ($secId > 0 && $prog !== '') {
+                    $insMapStmt->execute([$did, $secId, $prog]);
+                    $mapCount += $insMapStmt->rowCount();
+                }
+            }
+        }
+
+        $legacyPruned = 0;
+        if ($keptKeys !== []) {
+            $placeholders = implode(',', array_fill(0, count($keptKeys), '?'));
+            $legacyIdsStmt = $this->pdo->prepare(
+                "SELECT deliverable_id FROM v3_deliverables WHERE deliverable_key LIKE 'ACTS-2026-LTR-%' AND deliverable_key NOT IN ($placeholders)"
+            );
+            $legacyIdsStmt->execute($keptKeys);
+            $legacyIds = array_map('intval', $legacyIdsStmt->fetchAll(PDO::FETCH_COLUMN));
+            if ($legacyIds !== []) {
+                $idPlaceholders = implode(',', array_fill(0, count($legacyIds), '?'));
+                $this->pdo->prepare("DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id IN ($idPlaceholders)")->execute($legacyIds);
+                $delStmt = $this->pdo->prepare("DELETE FROM v3_deliverables WHERE deliverable_id IN ($idPlaceholders)");
+                $delStmt->execute($legacyIds);
+                $legacyPruned = $delStmt->rowCount();
+            }
+        }
+
+        return ['deliverables' => $delivCount, 'mappings' => $mapCount, 'legacy_pruned' => $legacyPruned];
+    }
 }
