@@ -100,6 +100,11 @@ return [
         TestAssert::assertTrue(!str_contains($html, 'Export .xlsx'), 'Print toolbar must not include Export .xlsx');
         TestAssert::assertTrue(!str_contains($html, 'Export .pdf'), 'Print toolbar must not include Export .pdf');
         TestAssert::assertTrue(!str_contains($html, 'ched-doc-desc'), 'Evaluation Tool print preview must not include requirement descriptions');
+        TestAssert::assertContains('Additional Mathematics Requirement', $html);
+
+        $emcHtml = $ctrl->renderPrintInstrument($session, 'BSEMC');
+        TestAssert::assertContains('CMO 02, S. 2014', $emcHtml);
+        TestAssert::assertTrue(!str_contains($emcHtml, 'Additional Mathematics Requirement'), 'BSEMC print preview must omit BSCS-only Additional Mathematics Requirement');
     },
 
     'InstrumentExportFormatTest::testPrintTrackerRendersPersonalComplianceDirectiveAndChecklist' => static function (): void {
@@ -125,6 +130,7 @@ return [
         TestAssert::assertContains('For Review (0.50)', $html);
         TestAssert::assertContains('Finalized (1.00)', $html);
         TestAssert::assertContains('data-print-page', $html);
+        TestAssert::assertTrue(!str_contains($html, '&amp;bull;') && !str_contains($html, '&amp;mdash;'), 'Personal checklist must not double-escape HTML entities');
         TestAssert::assertTrue(!str_contains($html, 'ISO '), 'Personal checklist must remain zero-ISO compliant');
     },
 ];

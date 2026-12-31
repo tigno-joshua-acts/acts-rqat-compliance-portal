@@ -47,6 +47,7 @@ final class V4MigrationService
             'criteria_recalculated' => $rollupCount,
             'insights_seeded' => $insightCount,
             'descriptions_seeded' => $this->seedRequirementDescriptions(),
+            'raw_findings_seeded' => $this->seedRawEvaluationFindings(),
         ];
     }
 
@@ -488,5 +489,59 @@ final class V4MigrationService
         }
 
         return $cnt;
+    }
+
+    /**
+     * Ensures all findings across Raw Evaluations Tools (BSCS, BSEMC, BSIS)
+     * are accurately seeded into finding_summary and Pinned Steering Committee Findings.
+     */
+    private function seedRawEvaluationFindings(): int
+    {
+        $findingsByCode = [
+            'INST-DOC-001' => '[Not Complied] Obs: Dean Mr. Roclyn B. Yamson holds BSIT, MIT and is enrolled in DIT at AMA Univ. (SY 2025-2026), but CV lists DIT and FT post at an external LGU university (2024-2025). Rec: Submit notarized appointment as Dean, present original MIT diploma and TOR with Special Order to clarify name spelling, and reconcile CV.',
+            'INST-DOC-018' => '[Not Complied] Obs: Feasibility Study market viability section lacks source of data for employment opportunities and supporting evidence on internal feeder system. Rec: Indicate source of data for employment opportunities and provide evidence on internal feeder system.',
+            'INST-DOC-019' => '[Complied] Obs: School location checked against non-conducive establishments (cockpits, bars, funeral parlors, jails, cemeteries, etc.).',
+            'INST-DOC-056' => '[Complied / N/A] Obs: School bond in the amount of PHP 100,000.00 (With Bond from previous application).',
+            'BSCS-DOC-001' => '[Not Complied] Obs: Ms. Joane Pearl G. Carandang confirmed as BSCS Program Head, but no COE or notarized appointment/commitment letter submitted; CV lists 3 concurrent posts (Pateros Tech College, external LGU university, DXC Tech) and 18 units across BSCS/BSEMC/BSIS. Rec: Submit notarized FT appointment/commitment letter, COEs from prior institutions, and proof of separation/non-FT post upon assumption.',
+            'BSCS-DOC-006' => '[Not Complied] Obs: No GE teaching assignment submitted for BSCS (summary covers BSTM/BSOA/BSNED only); several GE faculty lack completed Master\'s degrees; honoraria paid hourly even to FT faculty; PE instructor Mr. Rolly Tagalog (MAEd PE) is qualified. Rec: Submit BSCS GE faculty matrix with Master\'s degree holders in specialization and include Mr. Tagalog in BSCS PE loading.',
+            'BSCS-DOC-010' => '[Not Complied] Obs: Two versions submitted with inconsistent signatories (Gagtan vs Pacleb) and unit totals (142u vs 150u summary). Missing 9 GE Electives, Social Issues & Professional Practice (3u), Peace Studies & IP Studies syllabi/integration, NSTP component (CWTS/LTS/ROTC), prerequisites, and PATHFIT 1 unit fix (3->2u) + PATHFIT 3-4 activities. Rec: Revise BSCS curriculum per CMO 25, separate 16u STP, and secure BOT approval.',
+            'BSCS-DOC-011' => '[Not Complied] Obs: OBTLPs submitted for 1st and 2nd year only (~25 courses); none for 3rd/4th year, electives, practicum, or thesis. Sample CS112 OBTLP has unmapped CO-POs, misaligned performance indicators, misaligned methodology/assessment columns, duplicate Final Exam in Weeks 18 & 19, no rubrics, and blank unsigned "Prepared by". Rec: Complete signed OBTLPs for all 4 years, map COs to POs, align indicators/assessments, and attach rubrics.',
+            'BSCS-DOC-015' => '[Not Complied] Obs: CHED-NCR Inspection Fee (PHP 15,000.00; Non-PSG PHP 30,000.00 per CAO 4, s. 2012) Official Receipt pending. Rec: Settle application and inspection fees on or before December 17, 2026.',
+            'BSEMC-DOC-002' => '[Not Complied] Obs: No proof of industry experience within the last two (2) years specifically related to BSEMC. Rec: Ensure faculty complement includes FT/PT faculty with relevant BSEMC industry experience within the last 2 years.',
+            'BSEMC-DOC-006' => '[Not Complied] Obs: None of the 5 faculty members holds an explicitly identified degree or international certification in EMC, Game Dev, Digital Animation, or Multimedia Production; duration/recency of IT experience & alignment of certs (Tigno: Appian/PEGA; Baptista: AI/Microsoft) not established. Several GE faculty lack completed Master\'s degrees; Mr. Rolly Tagalog (MAEd PE) is qualified. Rec: Document EMC specialization alignment/certs, submit Master\'s GE matrix, and include Mr. Tagalog in BSEMC PE loading.',
+            'BSEMC-DOC-010' => '[Not Complied] Obs: No list of off-campus computing professional activities submitted; Faculty Room has long table/chairs only without dedicated student-faculty consultation room. Rec: Submit off-campus activity certificates (last 2 years) and proof of improved faculty lounge with dedicated consultation area and computers.',
+            'BSEMC-DOC-011' => '[Not Complied] Obs: GE is 27u (9 GE Electives missing); Prof/ICT/Capstone 84u vs 96u; OJT 6u (3u lacking); Total 159u (incl. 16u STP). Absence of defined EMC specialization (DAT/GD); missing 5 prescribed CMO 2/14 courses (Freehand & Digital Drawing, Principles of 3D Animation, Scriptwriting & Storyboard Design, Principles of Animation, Design Production Process); 9 EMC electives unclassified; PE 1-4 not updated to PATHFIT; no Peace/IP Studies. Rec: Revise BSEMC curriculum per CMO 2/14 & CMO 39/21 and secure BOT approval.',
+            'BSEMC-DOC-012' => '[Not Complied] Obs: Capstone Project allocated 9 units (exceeds the required 6 units); 4-year OBE syllabi/rubrics incomplete. Rec: Review and justify the 9-unit Capstone Project allocation and complete signed 4-year OBTLPs.',
+            'BSEMC-DOC-015' => '[Not Complied] Obs: BSEMC OBE & ISA compliance package incomplete (Program Outcomes, Curriculum Map & unit justification, Performance Indicators & measurement system, OBE Syllabi, Program Assessment & Evaluation system, and CQI system). Rec: Submit complete, approved BSEMC OBE/ISA documentation aligned with CMO 2/14 & CMO 25.',
+            'BSEMC-DOC-016' => '[Not Complied] Obs: CHED-NCR Inspection Fee (PHP 15,000.00) Official Receipt pending (please refer to BSCS tool). Rec: Settle application and inspection fees on or before December 17, 2026.',
+            'BSIS-DOC-001' => '[Not Complied] Obs: Mr. Angelo Y. Suarez designated as BSIS Program Head, but MIT listed as "Graduating, July 2026" with no diploma/TOR conferred in Dec 10 submission, no BSCpE diploma, no COE, no notarized FT appointment/commitment letter, and resume lists current FT Instructor at an external LGU university (Sept 2021-present). Rec: Submit MIT & BSCpE diplomas/TOR with SO, COEs, notarized FT appointment/commitment letter, and proof of separation/non-FT post from prior institution.',
+            'BSIS-DOC-006' => '[Not Complied] Obs: No GE teaching assignment submitted for BSIS (summary covers BSTM/BSOA/BSNED only); several GE faculty lack completed Master\'s degrees; PE instructor Mr. Rolly Tagalog (MAEd PE) is qualified. Rec: Submit BSIS GE faculty matrix with Master\'s degree holders teaching in specialization and include Mr. Tagalog in BSIS PE loading.',
+            'BSIS-DOC-011' => '[Not Complied] Obs: Two curriculum versions submitted with inconsistent signatories (Gagtan vs Pacleb) and unit totals (138u vs 141u summary; claims 36 GEu vs 24u in plan); compliance omits PILO-PO matrix; no prerequisites. Missing Life & Works of Rizal (3u), 9 GE Electives, NSTP component (CWTS/LTS/ROTC), PATHFIT 1-4 titles/activities, Peace & IP Studies, and 6 CMO 25 BSIS courses (Fundamentals of IS, Professional Issues in IS, IT Infrastructure & Network Tech, Org & Mgmt Concepts, Financial Mgmt, Eval of Business Performance); only 6 of 12 IS elective units; Info Mgmt description misaligned; IT Project Mgmt should be IS Project Mgmt. Rec: Revise BSIS curriculum per CMO 25, separate 16u STP, and secure BOT approval.',
+            'BSIS-DOC-016' => '[Not Complied] Obs: CHED-NCR Inspection Fee (PHP 15,000.00) Official Receipt pending (please refer to BSCS tool). Rec: Settle application and inspection fees on or before December 17, 2026.',
+        ];
+
+        $sel = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE doc_code = ? AND archived_at IS NULL LIMIT 1');
+        $upd = $this->pdo->prepare('UPDATE v3_deliverables SET finding_summary = ? WHERE deliverable_id = ?');
+        $chkCmt = $this->pdo->prepare("SELECT COUNT(*) FROM v4_deliverable_comments WHERE deliverable_id = ? AND tag IN ('Review Insight', 'Blocker / Issue')");
+        $insCmt = $this->pdo->prepare("INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, 'Review Insight', ?)");
+        $actorId = (int) ($this->pdo->query('SELECT officer_id FROM officers WHERE is_active = 1 ORDER BY officer_id ASC LIMIT 1')->fetchColumn() ?: 1);
+
+        $updated = 0;
+        foreach ($findingsByCode as $code => $summary) {
+            $sel->execute([$code]);
+            $did = (int) ($sel->fetchColumn() ?: 0);
+            if ($did <= 0) {
+                continue;
+            }
+            $upd->execute([$summary, $did]);
+            $updated++;
+            if (str_starts_with($summary, '[Not Complied]')) {
+                $chkCmt->execute([$did]);
+                if ((int) $chkCmt->fetchColumn() === 0) {
+                    $insCmt->execute([$did, $actorId, $summary]);
+                }
+            }
+        }
+        return $updated;
     }
 }

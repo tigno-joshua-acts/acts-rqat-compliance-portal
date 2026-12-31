@@ -904,12 +904,22 @@ final class V4PortalController
 
         $part1Rows = '';
         $part2Rows = '';
+        $hasProgramMappings = !empty($ctx['deliverables']);
         foreach ($rows as $sec) {
-            if (str_starts_with(strtoupper((string) ($sec['section_code'] ?? '')), 'SB-')) {
+            $secCode = strtoupper((string) ($sec['section_code'] ?? ''));
+            if (str_starts_with($secCode, 'SB-')) {
                 continue;
             }
             $sid = (int) ($sec['section_id'] ?? 0);
             $secDelivs = $bySec[$sid] ?? [];
+            if ((string) ($sec['part_type'] ?? '') === 'PART_II') {
+                if ($secCode === 'ADDITIONAL_MATH_REQUIREMENT' && $prog !== 'BSCS') {
+                    continue;
+                }
+                if ($hasProgramMappings && $secDelivs === []) {
+                    continue;
+                }
+            }
             $areaLbl = LayoutView::e(\App\Domain\InstrumentXlsxExporter::officialAreaLabel((string) ($sec['section_code'] ?? '')));
             $minStd = '<strong>' . LayoutView::e((string) ($sec['title'] ?? '')) . '</strong>'
                 . (!empty($sec['governing_basis']) ? '<div class="ched-basis">(' . LayoutView::e((string) $sec['governing_basis']) . ')</div>' : '');
@@ -971,6 +981,14 @@ final class V4PortalController
             ? "Full compliance verified for {$progTitle}. Recommended for issuance of authority."
             : "The issuance of the {$stageLabel} for the {$progTitle} program is held in abeyance pending resolution of the noted deficiencies. The HEI is hereby advised to submit its compliance on or before January 28, 2027.";
 
+        $cmoSubtitle = $prog === 'BSEMC'
+            ? '(Based on the Policies, Standards and Guidelines of CMO 02, S. 2014 &amp; CMO 25, S. 2015)'
+            : '(Based on the Policies, Standards and Guidelines of CMO 25, S. 2015)';
+        $part2Header = $prog === 'BSEMC'
+            ? 'PART II: PROGRAM (CMO NO. 02, S. 2014 &amp; CMO NO. 25, S. 2015)'
+            : 'PART II: PROGRAM (CMO NO. 25, S. 2015)';
+        $specLabel = $prog === 'BSEMC' ? 'Digital Animation Technology (DAT) / Game Development (GD)' : '';
+
         $sheet = '<div class="ched-print-wrap">'
             . $toolbar
             . '<div class="print-stage">'
@@ -987,7 +1005,7 @@ final class V4PortalController
             . '<div class="ched-doc-title-block">'
             . '<div>EVALUATION INSTRUMENT INFORMATION</div>'
             . '<div>TECHNOLOGY EDUCATION</div>'
-            . '<div class="ched-doc-sub">(Based on the Policies, Standards and Guidelines of CMO 25, S. 2015)</div>'
+            . '<div class="ched-doc-sub">' . $cmoSubtitle . '</div>'
             . '</div>'
             . '<table class="ched-meta-table"><tbody>'
             . '<tr><th>NAME OF HEI:</th><td>ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES, INC. (ACTS COLLEGES)</td><th>DATE APPLIED:</th><td>06/19/2026</td></tr>'
@@ -996,7 +1014,7 @@ final class V4PortalController
             . '<tr><th>EFFECTIVITY:</th><td>AY 2027-2028</td><th>CONTACT INFORMATION:</th><td>+63.924.461.2017</td></tr>'
             . '</tbody></table>'
             . '<table class="ched-meta-table ched-prog-table"><tbody>'
-            . '<tr><th>PROGRAM:</th><td><strong>' . LayoutView::e($progTitle) . '</strong></td><th>SPECIALIZATION (if any):</th><td></td></tr>'
+            . '<tr><th>PROGRAM:</th><td><strong>' . LayoutView::e($progTitle) . '</strong></td><th>SPECIALIZATION (if any):</th><td>' . LayoutView::e($specLabel) . '</td></tr>'
             . '</tbody></table>'
             . '<div class="ched-part-bar">PART I: GENERAL REQUIREMENTS</div>'
             . '<table class="ched-eval-table"><thead><tr>'
@@ -1004,7 +1022,7 @@ final class V4PortalController
             . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
             . '<th>OBSERVATIONS</th><th>COMPLIED OR<br>NOT COMPLIED</th><th>REMARKS / RECOMMENDATIONS / SUGGESTIONS</th>'
             . '</tr></thead><tbody>' . $part1Rows . '</tbody></table>'
-            . '<div class="ched-part-bar mt-md">PART II: PROGRAM (CMO NO. 25, S. 2015)</div>'
+            . '<div class="ched-part-bar mt-md">' . $part2Header . '</div>'
             . '<table class="ched-eval-table"><thead><tr>'
             . '<th>AREAS OF EVALUATION</th><th>MINIMUM STANDARDS</th>'
             . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
@@ -1121,12 +1139,12 @@ final class V4PortalController
                     }
                 }
                 $aPct = $cnt > 0 ? round(($pts / $cnt) * 100, 1) : 0.0;
-                $areaSummaryBullets .= '<li><strong>' . LayoutView::e((string) $area['section_code'] . ' &mdash; ' . (string) $area['title'])
+                $areaSummaryBullets .= '<li><strong>' . LayoutView::e((string) $area['section_code']) . ' &mdash; ' . LayoutView::e((string) $area['title'])
                     . ' (' . $cnt . ($cnt === 1 ? ' item' : ' items') . '):</strong> '
                     . $fin . '/' . $cnt . ' Finalized (' . number_format($pts, 2) . ' pts &bull; ' . $aPct . '%)</li>';
 
                 $checklistRowsHtml .= '<tr class="pchk-area-bar"><td colspan="7">'
-                    . LayoutView::e(strtoupper((string) $part['label']) . ' &bull; ' . (string) $area['section_code'] . ' &mdash; ' . (string) $area['title'])
+                    . LayoutView::e(strtoupper((string) $part['label'])) . ' &bull; ' . LayoutView::e((string) $area['section_code']) . ' &mdash; ' . LayoutView::e((string) $area['title'])
                     . ' <span class="pchk-area-meta">(' . $fin . '/' . $cnt . ' Finalized &bull; ' . $aPct . '%)</span>'
                     . '</td></tr>';
 
