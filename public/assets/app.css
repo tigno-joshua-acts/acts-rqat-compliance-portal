@@ -1589,6 +1589,11 @@ tr[data-part].is-part-hidden { display: none; }
   gap: 0.22rem;
 }
 
+.note-card[hidden],
+.finding-card[hidden] {
+  display: none !important;
+}
+
 .note-meta { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
 
 .note-time { font-size: 0.7rem; color: var(--muted); }

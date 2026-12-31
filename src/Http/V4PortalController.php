@@ -664,8 +664,15 @@ final class V4PortalController
                 $dFindingsHtml = '<div class="muted-sm">No Steering Committee findings recorded for this requirement.</div>';
             }
             $dCommHtml = '';
+            $dNoteC = 0;
+            $dAuditC = 0;
             foreach ($dComments as $cm) {
-                $dCommHtml .= $this->renderCommentCard($cm);
+                if ((string) $cm['tag'] === 'System Audit') {
+                    $dAuditC++;
+                } else {
+                    $dNoteC++;
+                }
+                $dCommHtml .= $this->renderCommentCard($cm, true);
             }
             if ($dCommHtml === '') {
                 $dCommHtml = '<div class="muted-sm">No comments or audit entries for this requirement yet.</div>';
@@ -683,14 +690,14 @@ final class V4PortalController
                 : '';
             $dCommFilter = $totC > 0
                 ? '<div class="filter-pills" data-filter-group="deliv-comments" data-filter-target="deliv-comments-' . $did . '">'
-                . '<button type="button" class="filter-pill is-active" data-filter-val="all">All (' . $totC . ')</button>'
-                . '<button type="button" class="filter-pill" data-filter-val="note">Notes</button>'
-                . '<button type="button" class="filter-pill" data-filter-val="audit">Audit</button>'
+                . '<button type="button" class="filter-pill is-active" data-filter-val="note">Notes (' . $dNoteC . ')</button>'
+                . '<button type="button" class="filter-pill" data-filter-val="audit">Audit (' . $dAuditC . ')</button>'
+                . '<button type="button" class="filter-pill" data-filter-val="all">All (' . $totC . ')</button>'
                 . '</div>'
                 : '';
 
             $expandBtn = '<button type="button" class="crit-expand-btn" data-crit-expand="deliv-ctx-' . $did . '" aria-expanded="false">'
-                . '&#9656; Findings (' . $totF . ') &middot; Notes (' . $totC . ')</button>';
+                . '&#9656; Findings (' . $totF . ') &middot; Notes (' . $dNoteC . ')</button>';
 
             $taskRows .= $this->renderDeliverableRow($t, (bool) $wb['is_steering'], true, '', '', true, (int) $crit['section_id'], $expandBtn);
 
@@ -1457,12 +1464,13 @@ final class V4PortalController
     /**
      * @param array<string, mixed> $cm
      */
-    private function renderCommentCard(array $cm): string
+    private function renderCommentCard(array $cm, bool $hideAuditByDefault = false): string
     {
         $isSys = (string) $cm['tag'] === 'System Audit';
         $kind = $isSys ? 'audit' : 'note';
         $cmTs = !empty($cm['created_at']) ? date('M j, Y g:i A', strtotime((string) $cm['created_at'])) : '';
-        return '<div class="note-card' . ($isSys ? ' is-system' : '') . '" data-comment-kind="' . $kind . '">'
+        $hiddenAttr = ($hideAuditByDefault && $isSys) ? ' hidden' : '';
+        return '<div class="note-card' . ($isSys ? ' is-system' : '') . '" data-comment-kind="' . $kind . '"' . $hiddenAttr . '>'
             . '<div class="note-meta"><strong>' . LayoutView::e((string) ($cm['author_name'] ?: 'System')) . '</strong>'
             . '<span class="badge-acts badge-neutral">' . LayoutView::e((string) $cm['tag']) . ' &bull; ' . LayoutView::e((string) ($cm['doc_code'] ?: $cm['item_code'])) . '</span></div>'
             . '<div>' . LayoutView::e((string) $cm['body']) . '</div>'

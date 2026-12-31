@@ -188,8 +188,11 @@ return [
         $tracker = new V4TrackerService($pdo);
         $findingBody = 'UNIQUE_DELIV_FINDING_' . uniqid('', true);
         $noteBody = 'UNIQUE_DELIV_NOTE_' . uniqid('', true);
+        $auditBody = 'UNIQUE_DELIV_AUDIT_' . uniqid('', true);
         $tracker->addComment($d1, $chairId, 'Review Insight', $findingBody, ['CHAIRPERSON']);
         $tracker->addComment($d1, $chairId, 'Progress Note', $noteBody, ['CHAIRPERSON']);
+        $pdo->prepare('INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, ?, ?)')
+            ->execute([$d1, $chairId, 'System Audit', $auditBody]);
 
         $ctrl = new V4PortalController($pdo);
         $html = $ctrl->showCriterionWorkbench([
@@ -215,6 +218,9 @@ return [
 
         TestAssert::assertContains($findingBody, $drawer1, 'Attached finding must render inside deliverable 1 drawer');
         TestAssert::assertContains($noteBody, $drawer1, 'Attached note must render inside deliverable 1 drawer');
+        TestAssert::assertContains($auditBody, $drawer1, 'Attached audit entry must render inside deliverable 1 drawer');
+        TestAssert::assertContains('data-comment-kind="audit" hidden', $drawer1, 'Audit logs must be hidden by default');
+        TestAssert::assertContains('class="filter-pill is-active" data-filter-val="note"', $drawer1, 'Notes filter pill must be active by default');
         TestAssert::assertContains('data-filter-target="deliv-findings-' . $d1 . '"', $drawer1, 'Drawer 1 must have per-requirement findings filter pills');
         TestAssert::assertContains('data-filter-target="deliv-comments-' . $d1 . '"', $drawer1, 'Drawer 1 must have per-requirement comments filter pills');
         TestAssert::assertContains('insights-feed-scroll', $drawer1, 'Drawer 1 must use scrollable feed for large sets');
