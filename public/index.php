@@ -39,7 +39,12 @@ HttpGuard::emitSecurityHeaders($isHttps);
 $isApi = str_starts_with($uriPath, '/api/');
 
 try {
-    $env = getenv('APP_ENV') ?: null;
+    $host = strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? ''))[0]);
+    $env = getenv('APP_ENV') ?: match ($host) {
+        'tst.rqat.actscolleges.edu.ph' => 'tst',
+        'prod.rqat.actscolleges.edu.ph', 'rqat.actscolleges.edu.ph' => 'prod',
+        default => null,
+    };
     Env::load($env);
     $pdo = Database::pdo($env);
     $crypto = new CryptoService(Env::get('APP_ENCRYPTION_KEY'));

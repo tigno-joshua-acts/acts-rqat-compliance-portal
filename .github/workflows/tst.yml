@@ -80,9 +80,10 @@ jobs:
           fi
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${TARGET_PATH}'"
-          rsync -az --delete \
+          rsync -az --no-perms --omit-dir-times --delete \
             --exclude='.git/' \
             --exclude='.github/' \
+            --exclude='/.htaccess' \
             --exclude='.env' \
             --exclude='.env.*' \
             --exclude='.well-known/' \
