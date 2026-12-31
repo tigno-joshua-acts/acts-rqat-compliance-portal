@@ -639,9 +639,58 @@ final class V4PortalController
             . '<span class="badge-acts badge-neutral">' . $drfCnt . ' Drafting</span>'
             . '</div></div></div></section>';
 
+        $findingsByDeliv = $wb['findings_by_deliverable'] ?? [];
+        $commentsByDeliv = $wb['comments_by_deliverable'] ?? [];
         $taskRows = '';
         foreach ($wb['tasks'] as $t) {
-            $taskRows .= $this->renderDeliverableRow($t, (bool) $wb['is_steering'], true, '', '', true, (int) $crit['section_id']);
+            $did = (int) $t['deliverable_id'];
+            $dFindings = $findingsByDeliv[$did] ?? [];
+            $dComments = $commentsByDeliv[$did] ?? [];
+            $dOpenF = 0;
+            $dFindingsHtml = '';
+            foreach ($dFindings as $fn) {
+                if (empty($fn['resolved_at']) && empty($fn['archived_at'])) {
+                    $dOpenF++;
+                }
+                $dFindingsHtml .= $this->renderFindingCard($fn, (bool) $wb['is_steering'], false);
+            }
+            if ($dFindingsHtml === '') {
+                $dFindingsHtml = '<div class="muted-sm">No Steering Committee findings recorded for this requirement.</div>';
+            }
+            $dCommHtml = '';
+            foreach ($dComments as $cm) {
+                $dCommHtml .= $this->renderCommentCard($cm);
+            }
+            if ($dCommHtml === '') {
+                $dCommHtml = '<div class="muted-sm">No comments or audit entries for this requirement yet.</div>';
+            }
+
+            $totF = count($dFindings);
+            $totC = count($dComments);
+            $expandBtn = '<button type="button" class="crit-expand-btn" data-crit-expand="deliv-ctx-' . $did . '" aria-expanded="false">'
+                . '&#9656; Findings (' . $totF . ') &middot; Notes (' . $totC . ')</button>';
+
+            $taskRows .= $this->renderDeliverableRow($t, (bool) $wb['is_steering'], true, '', '', true, (int) $crit['section_id'], $expandBtn);
+
+            $tCode = (string) ($t['doc_code'] ?: $t['item_code']);
+            $inlineComposer = '<form class="comment-form comment-form-v4 mt-sm" data-api-form="/api/tracker/comment">'
+                . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+                . '<input type="hidden" name="deliverable_id" value="' . $did . '">'
+                . '<input type="hidden" name="tag" value="Progress Note">'
+                . '<textarea name="body" rows="2" placeholder="Add a progress note for ' . LayoutView::e($tCode) . '..." required></textarea>'
+                . '<button type="submit" class="btn-acts btn-acts-primary btn-acts-sm comment-submit-btn">Post Progress Note</button>'
+                . '</form>';
+
+            $taskRows .= '<tr class="nested-req-row" id="deliv-ctx-' . $did . '" data-cw-child-of="' . $did . '" hidden>'
+                . '<td colspan="6"><div class="nested-req-wrap">'
+                . '<div class="nested-req-head">'
+                . '<strong>' . LayoutView::e($tCode) . ' &mdash; Attached Findings &amp; Activity Stream</strong>'
+                . '<span class="badge-acts ' . ($dOpenF > 0 ? 'badge-warn' : 'badge-info') . '">' . $dOpenF . ' Open Findings &bull; ' . $totC . ' Notes</span>'
+                . '</div>'
+                . '<div class="nested-deliv-grid">'
+                . '<div class="nested-deliv-col"><h3>Pinned Steering Committee Findings</h3><div class="insights-feed">' . $dFindingsHtml . '</div></div>'
+                . '<div class="nested-deliv-col"><h3>Comments &amp; Activity Stream</h3><div class="insights-feed">' . $dCommHtml . '</div>' . $inlineComposer . '</div>'
+                . '</div></div></td></tr>';
         }
         if ($taskRows === '') {
             $taskRows = '<tr><td colspan="6" class="muted-sm">No tasks linked to this Area yet.</td></tr>';
@@ -663,52 +712,7 @@ final class V4PortalController
         $archCnt = (int) ($wb['archived_findings_count'] ?? 0);
         $findingsHtml = '';
         foreach ($wb['pinned_findings'] as $fn) {
-            $isArchived = !empty($fn['archived_at']);
-            $isResolved = !empty($fn['resolved_at']);
-            $state = $isArchived ? 'archived' : ($isResolved ? 'resolved' : 'open');
-            $cardCls = $isArchived ? 'finding-card is-addressed' : ($isResolved ? 'finding-card is-addressed' : 'finding-card is-open');
-            $tagCls = ((string) $fn['tag'] === 'Blocker / Issue') ? 'badge-err' : 'badge-warn';
-            $stateBadge = $isArchived
-                ? '<span class="badge-acts badge-neutral">Archived</span>'
-                : ($isResolved
-                    ? '<span class="badge-acts badge-ok">Resolved</span>'
-                    : '<span class="badge-acts badge-err">Open</span>');
-            $fnTs = !empty($fn['created_at']) ? date('M j, Y g:i A', strtotime((string) $fn['created_at'])) : '';
-            $resMeta = '';
-            if ($isResolved) {
-                $resTs = date('M j, Y g:i A', strtotime((string) $fn['resolved_at']));
-                $resMeta = '<div class="resolution-note"><strong>Resolved by ' . LayoutView::e((string) ($fn['resolved_by_name'] ?: 'Steering Committee')) . '</strong>'
-                    . ' <span class="note-ts">&bull; ' . LayoutView::e($resTs) . '</span>'
-                    . (!empty($fn['resolution_note']) ? '<div>' . LayoutView::e((string) $fn['resolution_note']) . '</div>' : '')
-                    . '</div>';
-            }
-            $fnAction = '';
-            if ($wb['is_steering']) {
-                $fid = (int) $fn['comment_id'];
-                if ($isArchived) {
-                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':restore">Restore</button>';
-                } elseif ($isResolved) {
-                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reopen-finding="' . $fid . '">Reopen</button>'
-                        . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
-                } else {
-                    $fnPayload = LayoutView::e(json_encode([
-                        'comment_id' => $fid,
-                        'code' => (string) ($fn['doc_code'] ?: $fn['item_code']),
-                        'tag' => (string) $fn['tag'],
-                        'body' => (string) $fn['body'],
-                    ], JSON_THROW_ON_ERROR));
-                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-resolve-finding="' . $fnPayload . '">Resolve</button>'
-                        . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
-                }
-                $fnAction .= '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-delete-finding="' . $fid . '">Delete</button>';
-            }
-            $findingsHtml .= '<div class="' . $cardCls . '" data-finding-state="' . $state . '"' . (($isResolved || $isArchived) ? ' hidden' : '') . '>'
-                . '<div class="note-meta"><strong>' . LayoutView::e((string) ($fn['doc_code'] ?: $fn['item_code'])) . '</strong>'
-                . '<div class="finding-badges"><span class="badge-acts ' . $tagCls . '">' . LayoutView::e((string) $fn['tag']) . '</span>' . $stateBadge . '</div></div>'
-                . '<div>' . LayoutView::e((string) $fn['body']) . '</div>'
-                . $resMeta
-                . '<div class="finding-meta-row"><span class="note-ts">' . LayoutView::e((string) ($fn['author_name'] ?: 'Steering Committee')) . ($fnTs !== '' ? ' &bull; ' . LayoutView::e($fnTs) : '') . '</span><div class="row-actions-wrap">' . $fnAction . '</div></div>'
-                . '</div>';
+            $findingsHtml .= $this->renderFindingCard($fn, (bool) $wb['is_steering'], true);
         }
         if ($findingsHtml === '') {
             $findingsHtml = '<div class="muted-sm">No Steering Committee findings recorded for this Area.</div>';
@@ -736,15 +740,7 @@ final class V4PortalController
 
         $commHtml = '';
         foreach ($wb['comments'] as $cm) {
-            $isSys = (string) $cm['tag'] === 'System Audit';
-            $kind = $isSys ? 'audit' : 'note';
-            $cmTs = !empty($cm['created_at']) ? date('M j, Y g:i A', strtotime((string) $cm['created_at'])) : '';
-            $commHtml .= '<div class="note-card' . ($isSys ? ' is-system' : '') . '" data-comment-kind="' . $kind . '">'
-                . '<div class="note-meta"><strong>' . LayoutView::e((string) ($cm['author_name'] ?: 'System')) . '</strong>'
-                . '<span class="badge-acts badge-neutral">' . LayoutView::e((string) $cm['tag']) . ' &bull; ' . LayoutView::e((string) ($cm['doc_code'] ?: $cm['item_code'])) . '</span></div>'
-                . '<div>' . LayoutView::e((string) $cm['body']) . '</div>'
-                . ($cmTs !== '' ? '<div class="note-ts mt-xs">' . LayoutView::e($cmTs) . '</div>' : '')
-                . '</div>';
+            $commHtml .= $this->renderCommentCard($cm);
         }
         if ($commHtml === '') {
             $commHtml = '<div class="muted-sm">No comments or audit entries yet.</div>';
@@ -1437,9 +1433,79 @@ final class V4PortalController
     }
 
     /**
+     * @param array<string, mixed> $fn
+     */
+    private function renderFindingCard(array $fn, bool $isSteering, bool $hideAddressed = true): string
+    {
+        $isArchived = !empty($fn['archived_at']);
+        $isResolved = !empty($fn['resolved_at']);
+        $state = $isArchived ? 'archived' : ($isResolved ? 'resolved' : 'open');
+        $cardCls = ($isArchived || $isResolved) ? 'finding-card is-addressed' : 'finding-card is-open';
+        $tagCls = ((string) $fn['tag'] === 'Blocker / Issue') ? 'badge-err' : 'badge-warn';
+        $stateBadge = $isArchived
+            ? '<span class="badge-acts badge-neutral">Archived</span>'
+            : ($isResolved
+                ? '<span class="badge-acts badge-ok">Resolved</span>'
+                : '<span class="badge-acts badge-err">Open</span>');
+        $fnTs = !empty($fn['created_at']) ? date('M j, Y g:i A', strtotime((string) $fn['created_at'])) : '';
+        $resMeta = '';
+        if ($isResolved) {
+            $resTs = date('M j, Y g:i A', strtotime((string) $fn['resolved_at']));
+            $resMeta = '<div class="resolution-note"><strong>Resolved by ' . LayoutView::e((string) ($fn['resolved_by_name'] ?: 'Steering Committee')) . '</strong>'
+                . ' <span class="note-ts">&bull; ' . LayoutView::e($resTs) . '</span>'
+                . (!empty($fn['resolution_note']) ? '<div>' . LayoutView::e((string) $fn['resolution_note']) . '</div>' : '')
+                . '</div>';
+        }
+        $fnAction = '';
+        if ($isSteering) {
+            $fid = (int) $fn['comment_id'];
+            if ($isArchived) {
+                $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':restore">Restore</button>';
+            } elseif ($isResolved) {
+                $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reopen-finding="' . $fid . '">Reopen</button>'
+                    . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
+            } else {
+                $fnPayload = LayoutView::e(json_encode([
+                    'comment_id' => $fid,
+                    'code' => (string) ($fn['doc_code'] ?: $fn['item_code']),
+                    'tag' => (string) $fn['tag'],
+                    'body' => (string) $fn['body'],
+                ], JSON_THROW_ON_ERROR));
+                $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-resolve-finding="' . $fnPayload . '">Resolve</button>'
+                    . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
+            }
+            $fnAction .= '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-delete-finding="' . $fid . '">Delete</button>';
+        }
+        $hiddenAttr = ($hideAddressed && ($isResolved || $isArchived)) ? ' hidden' : '';
+        return '<div class="' . $cardCls . '" data-finding-state="' . $state . '"' . $hiddenAttr . '>'
+            . '<div class="note-meta"><strong>' . LayoutView::e((string) ($fn['doc_code'] ?: $fn['item_code'])) . '</strong>'
+            . '<div class="finding-badges"><span class="badge-acts ' . $tagCls . '">' . LayoutView::e((string) $fn['tag']) . '</span>' . $stateBadge . '</div></div>'
+            . '<div>' . LayoutView::e((string) $fn['body']) . '</div>'
+            . $resMeta
+            . '<div class="finding-meta-row"><span class="note-ts">' . LayoutView::e((string) ($fn['author_name'] ?: 'Steering Committee')) . ($fnTs !== '' ? ' &bull; ' . LayoutView::e($fnTs) : '') . '</span><div class="row-actions-wrap">' . $fnAction . '</div></div>'
+            . '</div>';
+    }
+
+    /**
+     * @param array<string, mixed> $cm
+     */
+    private function renderCommentCard(array $cm): string
+    {
+        $isSys = (string) $cm['tag'] === 'System Audit';
+        $kind = $isSys ? 'audit' : 'note';
+        $cmTs = !empty($cm['created_at']) ? date('M j, Y g:i A', strtotime((string) $cm['created_at'])) : '';
+        return '<div class="note-card' . ($isSys ? ' is-system' : '') . '" data-comment-kind="' . $kind . '">'
+            . '<div class="note-meta"><strong>' . LayoutView::e((string) ($cm['author_name'] ?: 'System')) . '</strong>'
+            . '<span class="badge-acts badge-neutral">' . LayoutView::e((string) $cm['tag']) . ' &bull; ' . LayoutView::e((string) ($cm['doc_code'] ?: $cm['item_code'])) . '</span></div>'
+            . '<div>' . LayoutView::e((string) $cm['body']) . '</div>'
+            . ($cmTs !== '' ? '<div class="note-ts mt-xs">' . LayoutView::e($cmTs) . '</div>' : '')
+            . '</div>';
+    }
+
+    /**
      * @param array<string, mixed> $r
      */
-    private function renderDeliverableRow(array $r, bool $isSteering, bool $showResolve = false, string $partSlug = '', string $areaSlug = '', bool $allowCuration = false, int $contextSectionId = 0): string
+    private function renderDeliverableRow(array $r, bool $isSteering, bool $showResolve = false, string $partSlug = '', string $areaSlug = '', bool $allowCuration = false, int $contextSectionId = 0, string $extraActionsHtml = ''): string
     {
         $did = (int) $r['deliverable_id'];
         $isExec = (string) ($r['task_type'] ?? 'DOCUMENT') === 'EXECUTION';
@@ -1575,6 +1641,7 @@ final class V4PortalController
             . $transitionBtns
             . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reassign-row="' . $payloadAttr . '">Request Reassign</button>'
             . $curationBtns
+            . $extraActionsHtml
             . '</div></td></tr>';
     }
 
