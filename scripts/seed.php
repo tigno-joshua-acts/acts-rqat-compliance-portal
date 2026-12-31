@@ -94,6 +94,9 @@ if (!class_exists(Seeder::class, false)) {
                  VALUES (?, ?, ?, ?, 1)
                  ON DUPLICATE KEY UPDATE institutional_title = VALUES(institutional_title), institute_id = VALUES(institute_id), dual_hat_conflict_keys = VALUES(dual_hat_conflict_keys)'
             );
+            $chkRoleStmt = $pdo->prepare(
+                'SELECT 1 FROM officer_roles WHERE officer_id = ? AND role_code = ? AND institute_scope <=> ? LIMIT 1'
+            );
             $roleStmt = $pdo->prepare(
                 'INSERT IGNORE INTO officer_roles (officer_id, role_code, institute_scope) VALUES (?, ?, ?)'
             );
@@ -107,7 +110,10 @@ if (!class_exists(Seeder::class, false)) {
                 $oid = (int) $oidStmt->fetchColumn();
                 $officerIds[$fullName] = $oid;
                 foreach ($roles as [$rCode, $rScope]) {
-                    $roleStmt->execute([$oid, $rCode, $rScope]);
+                    $chkRoleStmt->execute([$oid, $rCode, $rScope]);
+                    if ($chkRoleStmt->fetchColumn() === false) {
+                        $roleStmt->execute([$oid, $rCode, $rScope]);
+                    }
                 }
             }
 

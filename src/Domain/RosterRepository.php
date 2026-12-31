@@ -49,6 +49,7 @@ final class RosterRepository
             foreach ($roleRows as $rr) {
                 $roles[] = (string) $rr['role_code'];
             }
+            $roles = array_values(array_unique($roles));
             $conflictKeys = json_decode((string) $row['dual_hat_conflict_keys'], true);
             $result[] = [
                 'officer_id' => $oid,
