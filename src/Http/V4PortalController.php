@@ -940,7 +940,7 @@ final class V4PortalController
                     continue;
                 }
             }
-            $areaLbl = LayoutView::e(\App\Domain\InstrumentXlsxExporter::officialAreaLabel((string) ($sec['section_code'] ?? '')));
+            $areaLbl = LayoutView::e(V4EvaluationService::officialAreaLabel((string) ($sec['section_code'] ?? '')));
             $minStd = '<strong>' . LayoutView::e((string) ($sec['title'] ?? '')) . '</strong>'
                 . (!empty($sec['governing_basis']) ? '<div class="ched-basis">(' . LayoutView::e((string) $sec['governing_basis']) . ')</div>' : '');
             $docsHtml = $renderDocsHtml($secDelivs, (string) ($sec['drive_url'] ?? ''));
@@ -1048,7 +1048,7 @@ final class V4PortalController
             . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
             . '<th>ANALYSIS OF ACTUAL SITUATION/OBSERVATION</th><th>COMPLIED</th><th>NOT COMPLIED</th><th class="ched-remarks-col">RECOMMENDATION / REMARKS</th>'
             . '</tr></thead><tbody>' . $part2Rows . '</tbody></table>';
-        $evaluators = \App\Domain\InstrumentXlsxExporter::programEvaluators($prog);
+        $evaluators = V4EvaluationService::programEvaluators($prog);
         $sheet .= '<div class="ched-rec-block"><strong>RECOMMENDATION:</strong> ' . LayoutView::e($recSentence) . '</div>'
             . '<div class="ched-sig-section"><div class="ched-sig-heading">Evaluated by:</div>'
             . '<div class="ched-sig-grid">'

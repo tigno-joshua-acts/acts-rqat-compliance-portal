@@ -73,13 +73,24 @@ document.addEventListener('click', (event) => {
 function applyRosterFilters() {
   const st = (document.getElementById('rf-status')?.value || '').toLowerCase();
   const q = (document.getElementById('rf-search')?.value || '').trim().toLowerCase();
+  let visible = 0;
+  let total = 0;
   document.querySelectorAll('tr[data-roster-row]').forEach((tr) => {
+    total++;
     const rowSt = tr.getAttribute('data-status') || '';
     const txt = (tr.textContent || '').toLowerCase();
     const matchSt = !st || rowSt === st;
     const matchQ = !q || txt.includes(q);
-    tr.hidden = !(matchSt && matchQ);
+    const show = matchSt && matchQ;
+    tr.hidden = !show;
+    if (show) visible++;
   });
+  const emptyRow = document.getElementById('rf-empty-row');
+  if (emptyRow) emptyRow.hidden = visible > 0 || total === 0;
+  const liveCount = document.getElementById('rf-live-count');
+  if (liveCount && total > 0) {
+    liveCount.textContent = (st || q) ? `Showing ${visible} of ${total} officers` : '';
+  }
 }
 document.getElementById('rf-status')?.addEventListener('change', applyRosterFilters);
 document.getElementById('rf-search')?.addEventListener('input', applyRosterFilters);
@@ -109,11 +120,36 @@ function resetWizardModal(modal) {
   if (err) { err.hidden = true; err.textContent = ''; }
 }
 
+let lastModalOpener = null;
+
+function getOpenModal() {
+  return document.querySelector('.wizard-modal-backdrop:not([hidden]), .modal-backdrop:not([hidden])');
+}
+
+function getModalFocusable(modal) {
+  return Array.from(modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+    .filter((el) => el.offsetParent !== null && !el.closest('[hidden]'));
+}
+
+function openModal(modal, opener = null, focusTarget = null) {
+  if (!modal) return;
+  lastModalOpener = opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  modal.hidden = false;
+  requestAnimationFrame(() => {
+    const target = focusTarget || getModalFocusable(modal)[0];
+    if (target && typeof target.focus === 'function') target.focus();
+  });
+}
+
 function closeAllModals() {
   document.querySelectorAll('.modal-backdrop, .wizard-modal-backdrop').forEach((m) => {
     m.hidden = true;
     resetWizardModal(m);
   });
+  if (lastModalOpener && document.contains(lastModalOpener) && typeof lastModalOpener.focus === 'function') {
+    lastModalOpener.focus();
+  }
+  lastModalOpener = null;
 }
 
 document.getElementById('nav-toggle')?.addEventListener('click', () => {
@@ -125,7 +161,25 @@ document.getElementById('nav-toggle')?.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeAllModals();
+  if (e.key === 'Escape') {
+    if (getOpenModal()) closeAllModals();
+    return;
+  }
+  if (e.key === 'Tab') {
+    const modal = getOpenModal();
+    if (!modal) return;
+    const items = getModalFocusable(modal);
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 });
 
 document.addEventListener('click', (event) => {
@@ -153,12 +207,25 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const pwBtn = event.target.closest('[data-toggle-pw]');
+  if (pwBtn) {
+    const inp = document.getElementById(pwBtn.getAttribute('data-toggle-pw') || '');
+    if (inp) {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      pwBtn.textContent = show ? 'Hide' : 'Show';
+      pwBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      pwBtn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    }
+    return;
+  }
+
   const openModalBtn = event.target.closest('[data-open-modal]');
   if (openModalBtn) {
     const target = document.getElementById(openModalBtn.getAttribute('data-open-modal') || '');
     if (target) {
       resetWizardModal(target);
-      target.hidden = false;
+      openModal(target, openModalBtn);
     }
     return;
   }
@@ -268,7 +335,7 @@ document.addEventListener('click', (event) => {
     document.getElementById('upd-step-1').hidden = false;
     document.getElementById('upd-step-2').hidden = true;
     document.getElementById('upd-err').hidden = true;
-    modal.hidden = false;
+    openModal(modal, trBtn);
     return;
   }
 
@@ -291,7 +358,7 @@ document.addEventListener('click', (event) => {
     }
     const reaReason = document.getElementById('rea-reason');
     if (reaReason) reaReason.value = '';
-    document.getElementById('modal-reassign-task').hidden = false;
+    openModal(document.getElementById('modal-reassign-task'), reaBtn);
     return;
   }
 
@@ -310,8 +377,7 @@ document.addEventListener('click', (event) => {
       if (banner) {
         banner.textContent = `${off.full_name || 'Officer'} (${off.institute || 'Institutional'} • ${off.roles || 'PIC'} • ${off.status || 'Pending'})`;
       }
-      modal.hidden = false;
-      loginInp?.focus();
+      openModal(modal, invBtn, loginInp);
     }
     return;
   }
@@ -376,7 +442,7 @@ document.addEventListener('click', (event) => {
     document.getElementById('sec-code-lbl').textContent = sec.section_code || '';
     document.getElementById('sec-part').value = sec.part_type || 'PART_I';
     document.getElementById('sec-title').value = sec.title || '';
-    document.getElementById('modal-edit-section').hidden = false;
+    openModal(document.getElementById('modal-edit-section'), secBtn);
     return;
   }
 
@@ -405,7 +471,7 @@ document.addEventListener('click', (event) => {
     document.getElementById('res-fn-note').value = '';
     const prev = document.getElementById('res-fn-preview');
     if (prev) prev.textContent = `${fn.code || ''} (${fn.tag || ''}): ${fn.body || ''}`;
-    document.getElementById('modal-resolve-finding').hidden = false;
+    openModal(document.getElementById('modal-resolve-finding'), resFnBtn);
     return;
   }
 
@@ -591,29 +657,49 @@ document.addEventListener('submit', async (e) => {
   const form = e.target.closest('form[data-api-form]');
   if (!form) return;
   e.preventDefault();
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const origText = submitBtn ? submitBtn.textContent : '';
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.setAttribute('aria-busy', 'true');
+    submitBtn.textContent = 'Saving...';
+  }
+  const restoreBtn = () => {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.removeAttribute('aria-busy');
+      submitBtn.textContent = origText;
+    }
+  };
   const fd = new FormData(form);
   const body = Object.fromEntries(fd.entries());
   if (fd.has('section_ids[]')) {
     body.section_ids = fd.getAll('section_ids[]').map(Number).filter((n) => n > 0);
     delete body['section_ids[]'];
   }
-  const res = await fetch(form.getAttribute('data-api-form'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    const errEl = form.querySelector('[data-wiz-err]');
-    if (errEl) {
-      errEl.textContent = data.error || 'Action failed.';
-      errEl.hidden = false;
-    } else {
-      alert(data.error || 'Action failed.');
+  try {
+    const res = await fetch(form.getAttribute('data-api-form'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      restoreBtn();
+      const errEl = form.querySelector('[data-wiz-err]');
+      if (errEl) {
+        errEl.textContent = data.error || 'Action failed.';
+        errEl.hidden = false;
+      } else {
+        alert(data.error || 'Action failed.');
+      }
+      return;
     }
-    return;
+    window.location.reload();
+  } catch {
+    restoreBtn();
+    alert('Network error. Please try again.');
   }
-  window.location.reload();
 });
 
 // Auto-apply GET filter forms when dropdowns change or search clears/debounces

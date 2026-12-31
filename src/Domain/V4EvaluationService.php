@@ -14,6 +14,51 @@ final class V4EvaluationService
 {
     public const PROGRAMS = ['BSCS', 'BSEMC', 'BSIS'];
 
+    private const OFFICIAL_AREA_LABELS = [
+        'APPLICATION' => 'APPLICATION',
+        'ESTABLISHMENT' => 'ESTABLISHMENT',
+        'SITE_OWNERSHIP' => 'SITE OWNERSHIP',
+        'OCCUPANCY_AND_SAFETY_PERMITS' => 'OCCUPANCY AND SAFETY PERMITS',
+        'FEASIBILITY' => 'FEASIBILITY',
+        'OTHER_OPERATIONAL_ASPECTS' => 'OTHER OPERATIONAL ASPECTS',
+        'TUITION_AND_OTHER_FEES' => 'TUITION AND OTHER FEES',
+        'LIBRARY_CMO_22_S2021' => 'LIBRARY (CMO NO. 22 S. 2021)',
+        'GUIDANCE_AND_SAS_CMO_09_S2013' => 'GUIDANCE SERVICES (CMO No. 9, s. 2013)',
+        'PAYMENT' => 'PAYMENT',
+        'ADMINISTRATION' => 'ADMINISTRATION',
+        'FACULTY' => 'FACULTY',
+        'QUALIFICATIONS_OF_FACULTY' => 'QUALIFICATIONS OF FACULTY',
+        'LOAD' => 'LOAD',
+        'FACULTY_SUPPORT' => 'FACULTY SUPPORT',
+        'CURRICULUM' => 'CURRICULUM',
+        'ADDITIONAL_MATH_REQUIREMENT' => 'ADDITIONAL MATH REQUIREMENT',
+        'PRACTICUM_OJT' => 'PRACTICUM/OJT',
+        'THESIS_CAPSTONE_AND_OBE_SYLLABI' => 'THESIS / CAPSTONE PROJECT (6 units)',
+        'LABORATORY' => 'Laboratory (CMO 25 S. 2015)',
+        'COMPLIANCE_OF_HEIS_OBE_ISA' => 'Compliance of HEIs',
+        'IPR_POLICY' => 'Presence of Intellectual Property Rights Policy',
+    ];
+
+    public static function officialAreaLabel(string $sectionCode): string
+    {
+        $key = strtoupper(trim($sectionCode));
+        return self::OFFICIAL_AREA_LABELS[$key] ?? str_replace('_', ' ', $key);
+    }
+
+    /**
+     * Program-specific RQAT Evaluation Team signatories verified from the official CHED-NCR Evaluation Tools.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function programEvaluators(string $programCode): array
+    {
+        return match (strtoupper(trim($programCode))) {
+            'BSCS' => ['DR. ARLENE R. CABALLERO', 'DR. REJAN L. TADEO'],
+            'BSIS' => ['DR. ARLENE R. CABALLERO', 'MR. EDWARD D. BUSTILLOS'],
+            default => ['MR. EDWARD D. BUSTILLOS', 'DR. REJAN L. TADEO'],
+        };
+    }
+
     public function __construct(private readonly PDO $pdo)
     {
     }

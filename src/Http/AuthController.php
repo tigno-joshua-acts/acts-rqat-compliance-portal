@@ -24,7 +24,9 @@ final class AuthController
     public function showLogin(string $error = '', string $notice = '', string $next = '/'): string
     {
         $csrf = bin2hex(random_bytes(16));
-        setcookie('rqat_login_csrf', $csrf, ['expires' => time() + 900, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        if (!headers_sent()) {
+            setcookie('rqat_login_csrf', $csrf, ['expires' => time() + 900, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        }
         $safeNext = preg_match('#^/(?:$|[^/])#', $next) === 1 ? $next : '/';
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
         $okHtml = $notice !== '' ? '<div class="alert alert-ok">' . LayoutView::e($notice) . '</div>' : '';
@@ -42,7 +44,8 @@ final class AuthController
             . '<div class="auth-field"><label for="login_id">Institutional Email or Username</label>'
             . '<input id="login_id" name="login_id" type="text" required autocomplete="username"></div>'
             . '<div class="auth-field"><label for="password">Password</label>'
-            . '<input id="password" name="password" type="password" required autocomplete="current-password"></div>'
+            . '<div class="auth-pw-wrap"><input id="password" name="password" type="password" required autocomplete="current-password">'
+            . '<button type="button" class="auth-pw-toggle" data-toggle-pw="password" aria-label="Show password" aria-pressed="false">Show</button></div></div>'
             . '<div class="auth-meta-row">'
             . '<span class="auth-meta-note">Role-based access &bull; Audit logged</span>'
             . '<a href="/recover">Recover password</a></div>'
