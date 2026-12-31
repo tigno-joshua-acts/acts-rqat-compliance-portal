@@ -46,6 +46,7 @@ final class V4MigrationService
             'mapped_links' => $mappedCount,
             'criteria_recalculated' => $rollupCount,
             'insights_seeded' => $insightCount,
+            'insights_realigned' => $this->realignInitialInsights(),
             'descriptions_seeded' => $this->seedRequirementDescriptions(),
             'raw_findings_seeded' => $this->seedRawEvaluationFindings(),
             'rqat_remarks_standardized' => $this->standardizeRqatRemarksTag(),
@@ -229,25 +230,35 @@ final class V4MigrationService
             return 0;
         }
 
-        $delivs = $this->pdo->query('SELECT deliverable_id, eval_area, required_artifact FROM v3_deliverables ORDER BY deliverable_id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $delivs = $this->pdo->query('SELECT deliverable_id, doc_code, eval_area, required_artifact FROM v3_deliverables WHERE archived_at IS NULL ORDER BY deliverable_id ASC')->fetchAll(PDO::FETCH_ASSOC);
         if ($delivs === []) {
             return 0;
+        }
+        $byDocCode = [];
+        foreach ($delivs as $d) {
+            $byDocCode[(string) $d['doc_code']] = (int) $d['deliverable_id'];
         }
 
         $ins = $this->pdo->prepare("INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, 'Review Insight', ?)");
         $count = 0;
         foreach ($findings as $idx => $f) {
-            $targetDid = (int) $delivs[$idx % count($delivs)]['deliverable_id'];
-            $ref = strtoupper((string) $f['instrument_row_ref']);
-            foreach ($delivs as $d) {
-                $hay = strtoupper((string) $d['eval_area'] . ' ' . (string) $d['required_artifact']);
-                if ((str_contains($ref, 'IPR') && str_contains($hay, 'IPR'))
-                    || (str_contains($ref, 'GPU') && str_contains($hay, 'GPU'))
-                    || (str_contains($ref, 'LIBRARY') && str_contains($hay, 'LIBRAR'))
-                    || (str_contains($ref, 'OBTL') && str_contains($hay, 'OBTL'))
-                    || (str_contains($ref, 'FACULTY') && str_contains($hay, '201 FILES'))) {
-                    $targetDid = (int) $d['deliverable_id'];
-                    break;
+            $targetDid = $this->resolveChedNcr2026DeliverableId(
+                (string) $f['ched_reference_no'] . ' ' . (string) $f['instrument_row_ref'] . ' ' . (string) $f['rqat_remark'],
+                $byDocCode
+            );
+            if ($targetDid === null) {
+                $targetDid = (int) $delivs[$idx % count($delivs)]['deliverable_id'];
+                $ref = strtoupper((string) $f['instrument_row_ref']);
+                foreach ($delivs as $d) {
+                    $hay = strtoupper((string) $d['eval_area'] . ' ' . (string) $d['required_artifact']);
+                    if ((str_contains($ref, 'IPR') && str_contains($hay, 'IPR'))
+                        || (str_contains($ref, 'GPU') && str_contains($hay, 'GPU'))
+                        || (str_contains($ref, 'LIBRARY') && str_contains($hay, 'LIBRAR'))
+                        || (str_contains($ref, 'OBTL') && str_contains($hay, 'OBTL'))
+                        || (str_contains($ref, 'FACULTY') && (str_contains($hay, '201 FILES') || str_contains($hay, '201 PACKET') || str_contains($hay, '201 FILE')))) {
+                        $targetDid = (int) $d['deliverable_id'];
+                        break;
+                    }
                 }
             }
             $body = '[' . (string) $f['ched_reference_no'] . ' • Dec 10 RQAT] ' . (string) $f['rqat_remark'];
@@ -255,6 +266,62 @@ final class V4MigrationService
             $count++;
         }
         return $count;
+    }
+
+    /**
+     * Realigns any existing [CHED-NCR-2026-*] Review Insights to their exact streamlined doc_code.
+     */
+    private function realignInitialInsights(): int
+    {
+        $rows = $this->pdo->query(
+            "SELECT comment_id, deliverable_id, body
+             FROM v4_deliverable_comments
+             WHERE body LIKE '[CHED-NCR-2026-%' AND archived_at IS NULL"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows === []) {
+            return 0;
+        }
+        $byDocCode = [];
+        foreach ($this->pdo->query('SELECT deliverable_id, doc_code FROM v3_deliverables WHERE archived_at IS NULL')->fetchAll(PDO::FETCH_ASSOC) as $d) {
+            $byDocCode[(string) $d['doc_code']] = (int) $d['deliverable_id'];
+        }
+        if ($byDocCode === []) {
+            return 0;
+        }
+        $upd = $this->pdo->prepare('UPDATE v4_deliverable_comments SET deliverable_id = ? WHERE comment_id = ?');
+        $changed = 0;
+        foreach ($rows as $r) {
+            $targetDid = $this->resolveChedNcr2026DeliverableId((string) $r['body'], $byDocCode);
+            if ($targetDid !== null && $targetDid !== (int) $r['deliverable_id']) {
+                $upd->execute([$targetDid, (int) $r['comment_id']]);
+                $changed += $upd->rowCount();
+            }
+        }
+        return $changed;
+    }
+
+    /**
+     * @param array<string, int> $byDocCode
+     */
+    private function resolveChedNcr2026DeliverableId(string $text, array $byDocCode): ?int
+    {
+        $u = strtoupper($text);
+        if (str_contains($u, 'IPR') || str_contains($u, 'INTELLECTUAL PROPERTY')) {
+            return $byDocCode['INST-DOC-049'] ?? null;
+        }
+        if (str_contains($u, 'GPU') || str_contains($u, 'STUDIO WORKSTATIONS') || str_contains($u, 'ANIMATION')) {
+            return $byDocCode['BSEMC-DOC-014'] ?? null;
+        }
+        if (str_contains($u, 'LIBRAR') || str_contains($u, 'ACCESSION')) {
+            return $byDocCode['INST-DOC-029'] ?? ($byDocCode['INST-DOC-026'] ?? null);
+        }
+        if (str_contains($u, 'OBTL') || str_contains($u, 'II.C CURRICULUM')) {
+            return $byDocCode['BSCS-DOC-011'] ?? null;
+        }
+        if (str_contains($u, 'II.A') || str_contains($u, 'IICT DEAN') || str_contains($u, 'CORE CS FACULTY')) {
+            return $byDocCode['INST-DOC-001'] ?? ($byDocCode['BSCS-DOC-003'] ?? null);
+        }
+        return null;
     }
 
     /**
