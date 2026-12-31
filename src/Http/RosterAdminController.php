@@ -34,23 +34,40 @@ final class RosterAdminController
         }
 
         $rowsHtml = '';
+        $cntActive = 0;
+        $cntPending = 0;
+        $cntDeactivated = 0;
         foreach ($officers as $off) {
             $oid = (int) $off['officer_id'];
             $rolesStr = implode(', ', $off['roles']);
             $conflictsStr = $off['dual_hat_conflict_keys'] !== [] ? implode(', ', $off['dual_hat_conflict_keys']) : 'None';
+            $statusTxt = $off['is_active'] ? ($off['credential_enabled'] ? 'Active' : 'Pending') : 'Deactivated';
+            if (!$off['is_active']) {
+                $cntDeactivated++;
+            } elseif ($off['credential_enabled']) {
+                $cntActive++;
+            } else {
+                $cntPending++;
+            }
             $statusBadge = $off['is_active']
                 ? ($off['credential_enabled'] ? '<span class="badge-acts badge-ok">Active</span>' : '<span class="badge-acts badge-warn">Pending Activation</span>')
                 : '<span class="badge-acts badge-err">Deactivated</span>';
 
+            $defaultLogin = (string) ($off['login_id'] ?? '');
             $actionsHtml = '';
             if ($canAdmin && $off['is_active']) {
-                $defaultLogin = (string) ($off['login_id'] ?? '');
+                $invitePayload = LayoutView::e(json_encode([
+                    'officer_id' => $oid,
+                    'full_name' => (string) $off['full_name'],
+                    'title' => (string) $off['institutional_title'],
+                    'institute' => (string) ($off['institute_code'] ?? 'Institutional'),
+                    'roles' => $rolesStr !== '' ? $rolesStr : 'PIC',
+                    'status' => $statusTxt === 'Pending' ? 'Pending Activation' : $statusTxt,
+                    'login_id' => $defaultLogin,
+                ], JSON_THROW_ON_ERROR));
+                $inviteBtnLabel = $off['credential_enabled'] ? 'Re-Issue Invite' : 'Issue Invite';
                 $actionsHtml = '<div class="action-btn-group">'
-                    . '<form method="post" action="/roster/invite" class="inline-form">'
-                    . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
-                    . '<input type="hidden" name="officer_id" value="' . $oid . '">'
-                    . '<input type="text" name="login_id" value="' . LayoutView::e($defaultLogin) . '" placeholder="personal.email@domain.com" required class="roster-login-input">'
-                    . '<button type="submit" class="btn-acts btn-acts-primary btn-acts-sm">Issue Invite</button></form>'
+                    . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-roster-invite="' . $invitePayload . '">' . $inviteBtnLabel . '</button>'
                     . ($off['credential_enabled']
                         ? '<form method="post" action="/roster/reset-code" class="inline-form">'
                         . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
@@ -67,8 +84,12 @@ final class RosterAdminController
                     . '</div>';
             }
 
-            $statusTxt = $off['is_active'] ? ($off['credential_enabled'] ? 'Active' : 'Pending') : 'Deactivated';
-            $rowsHtml .= '<tr data-roster-row="1" data-role="' . LayoutView::e(strtolower($rolesStr)) . '" data-status="' . LayoutView::e(strtolower($statusTxt)) . '"><td>' . LayoutView::personChip((string) $off['full_name'], (string) $off['institutional_title']) . '</td>'
+            $loginSub = $defaultLogin !== ''
+                ? '<div class="muted-sm mt-xs">Login: <span class="mono-code">' . LayoutView::e($defaultLogin) . '</span></div>'
+                : '<div class="muted-sm mt-xs">No activation login assigned yet</div>';
+
+            $rowsHtml .= '<tr data-roster-row="1" data-role="' . LayoutView::e(strtolower($rolesStr)) . '" data-status="' . LayoutView::e(strtolower($statusTxt)) . '">'
+                . '<td>' . LayoutView::personChip((string) $off['full_name'], (string) $off['institutional_title']) . $loginSub . '</td>'
                 . '<td><span class="badge-acts badge-info">' . LayoutView::e((string) ($off['institute_code'] ?? 'Institutional')) . '</span></td>'
                 . '<td>' . LayoutView::e($rolesStr) . '</td>'
                 . '<td><span class="mono-code">' . LayoutView::e($conflictsStr) . '</span></td>'
@@ -85,18 +106,25 @@ final class RosterAdminController
                 . '<td>' . LayoutView::e($areas) . '</td></tr>';
         }
 
+        $addUserBtn = $canAdmin
+            ? '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-open-modal="modal-roster-add">+ Add User</button>'
+            : '';
+
         $pageHeader = '<div class="page-header">'
             . '<div><h1>Officer Roster</h1>'
-            . '<p class="page-subtitle">Manage committee roles, Active/Inactive access, dual-hat conflict protections, and zero-email invites or 2FA resets.</p></div>'
+            . '<p class="page-subtitle">Manage committee roles, Active/Pending access, dual-hat protections, and zero-email activation invites.</p></div>'
             . '<div class="header-actions">'
-            . '<span class="badge-acts badge-info">' . count($officers) . ' Assigned Officers</span>'
-            . '<span class="badge-acts badge-ok">&#10003; Saved</span>'
+            . '<span class="badge-acts badge-ok">' . $cntActive . ' Active</span>'
+            . '<span class="badge-acts badge-warn">' . $cntPending . ' Pending</span>'
+            . ($cntDeactivated > 0 ? '<span class="badge-acts badge-err">' . $cntDeactivated . ' Deactivated</span>' : '')
+            . '<span class="badge-acts badge-info">' . count($officers) . ' Total</span>'
+            . $addUserBtn
             . '</div></div>';
 
         $guide = LayoutView::v4GuideBanner(
-            'Manage who has access to the portal, their committee role, and their LTR checklist code.',
-            'View dual-hat protections, issue 48h activation links, generate 15m reset codes, or deactivate accounts.',
-            '1. Review officer row • 2. Verify Step-Up if prompted • 3. Issue invite or reset code.'
+            'Manage who has access to the portal, their committee role, and account activation.',
+            'Click Issue Invite on any officer to enter their email/login ID and generate a one-time 48h activation link.',
+            '1. Click Issue Invite • 2. Enter email/login ID & confirm • 3. Copy and share the 48h link.'
         );
 
         $rosterToolbar = '<div class="roster-toolbar">'
@@ -117,9 +145,114 @@ final class RosterAdminController
             . '<section class="panel-card" aria-label="12 Institutional PIC Deliverable Mappings">'
             . '<div class="panel-header"><h2>12 Institutional PIC Deliverable Mappings</h2></div>'
             . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">PIC Code</th><th scope="col">Officer</th><th scope="col">Directive Ref</th><th scope="col">Assigned Part I / Part II Deliverables</th></tr></thead>'
-            . '<tbody>' . $picHtml . '</tbody></table></div></section>';
+            . '<tbody>' . $picHtml . '</tbody></table></div></section>'
+            . ($canAdmin
+                ? '<div id="modal-roster-invite" class="wizard-modal-backdrop" hidden>'
+                . '<div class="wizard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-roster-invite-title">'
+                . '<div class="wizard-modal-header"><div><h3 id="modal-roster-invite-title" class="wizard-modal-title">Issue Account Activation Invite</h3>'
+                . '<div class="wizard-modal-subtitle">48-Hour Single-Use Activation Link &bull; Zero Email Sent</div></div>'
+                . '<button type="button" class="wizard-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+                . '<form method="post" action="/roster/invite" data-wizard="1">'
+                . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+                . '<input type="hidden" name="officer_id" id="inv-oid">'
+                . '<div data-wiz-step="1"><div class="wizard-modal-body">'
+                . '<div class="wizard-stepper"><span class="step-pill is-active">1. Enter Activation Details</span><span class="step-pill">2. Review &amp; Confirm</span></div>'
+                . '<div class="wizard-guide-box"><strong>What you need to do:</strong> Enter or confirm the officer&rsquo;s email / login ID. The system will generate a single-use 48-hour activation link so they can set their password and 2FA/TOTP.</div>'
+                . '<div id="inv-officer-banner" class="transition-banner"></div>'
+                . '<label class="modal-label">Officer Email / Login ID<input type="text" inputmode="email" name="login_id" id="inv-login" class="form-control form-control-sm" placeholder="e.g., name@actscolleges.edu.ph" required></label>'
+                . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-close-modal>Cancel</button><button type="button" class="btn-acts btn-acts-primary" data-wiz-next>Review Changes &rarr;</button></div></div>'
+                . '<div data-wiz-step="2" hidden><div class="wizard-modal-body">'
+                . '<div class="wizard-stepper"><span class="step-pill is-done">&#10003; 1. Enter Activation Details</span><span class="step-pill is-active">2. Review &amp; Confirm</span></div>'
+                . '<div class="wizard-guide-box"><strong>Confirm action:</strong> Verify the officer and login ID below before generating the 48-hour activation link.</div>'
+                . '<div class="wizard-diff-list" data-wiz-summary></div>'
+                . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-wiz-back>&larr; Back</button><button type="submit" class="btn-acts btn-acts-primary">Generate Activation Link</button></div></div>'
+                . '</form></div></div>'
+                . $this->renderAddUserModal($csrf, $institutes)
+                : '');
 
         return LayoutView::render('Officer Roster', $body, $session);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $institutes
+     */
+    private function renderAddUserModal(string $csrf, array $institutes): string
+    {
+        $instOpts = '<option value="">Institutional (No Specific Institute)</option>';
+        foreach ($institutes as $inst) {
+            $instOpts .= '<option value="' . (int) $inst['institute_id'] . '">'
+                . LayoutView::e((string) $inst['code'] . ' — ' . (string) $inst['name']) . '</option>';
+        }
+        $roleOpts = '<option value="PIC">PIC (Person-In-Charge)</option>'
+            . '<option value="CO_CHAIR_DEAN">Co-Chair / Dean (Steering Committee)</option>'
+            . '<option value="SECRETARIAT">Secretariat (Steering Committee)</option>'
+            . '<option value="CHAIRPERSON">Chairperson (Steering Committee)</option>'
+            . '<option value="MIS_ADMIN">MIS Admin (Steering Committee)</option>'
+            . '<option value="BOT_MEMBER">BOT Member (Steering Committee)</option>'
+            . '<option value="PRESIDENT_BOT">President / BOT Chair (Steering Committee)</option>';
+
+        return '<div id="modal-roster-add" class="wizard-modal-backdrop" hidden>'
+            . '<div class="wizard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-roster-add-title">'
+            . '<div class="wizard-modal-header"><div><h3 id="modal-roster-add-title" class="wizard-modal-title">Add New User / Officer</h3>'
+            . '<div class="wizard-modal-subtitle">Create Officer Account &amp; Optional 48h Activation Invite</div></div>'
+            . '<button type="button" class="wizard-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+            . '<form method="post" action="/roster/create" data-wizard="1">'
+            . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+            . '<div data-wiz-step="1"><div class="wizard-modal-body">'
+            . '<div class="wizard-stepper"><span class="step-pill is-active">1. Enter User Details</span><span class="step-pill">2. Review &amp; Confirm</span></div>'
+            . '<div class="wizard-guide-box"><strong>What you need to do:</strong> Enter the new user&rsquo;s name, title, institute, and role. If you include an Email / Login ID, the system will also generate a 48-hour activation link immediately.</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Full Name<input type="text" name="full_name" class="form-control form-control-sm" placeholder="e.g., Juan Dela Cruz" required></label>'
+            . '<label class="modal-label">Institutional Title / Office<input type="text" name="institutional_title" class="form-control form-control-sm" placeholder="e.g., BSCS Faculty / Coordinator" required></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Institute<select name="institute_id" class="form-select form-select-sm">' . $instOpts . '</select></label>'
+            . '<label class="modal-label">Primary Role<select name="role_code" class="form-select form-select-sm">' . $roleOpts . '</select></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Activation Email / Login ID (Optional)<input type="text" inputmode="email" name="login_id" class="form-control form-control-sm" placeholder="e.g., name@actscolleges.edu.ph"></label>'
+            . '<label class="modal-label">Dual-Hat Conflict Keys (Optional)<input type="text" name="dual_hat_keys" class="form-control form-control-sm" placeholder="Comma-separated, e.g., HR_RECORDS"></label>'
+            . '</div>'
+            . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-close-modal>Cancel</button><button type="button" class="btn-acts btn-acts-primary" data-wiz-next>Review Changes &rarr;</button></div></div>'
+            . '<div data-wiz-step="2" hidden><div class="wizard-modal-body">'
+            . '<div class="wizard-stepper"><span class="step-pill is-done">&#10003; 1. Enter User Details</span><span class="step-pill is-active">2. Review &amp; Confirm</span></div>'
+            . '<div class="wizard-guide-box"><strong>Confirm action:</strong> Verify the new officer&rsquo;s details below before adding them to the roster.</div>'
+            . '<div class="wizard-diff-list" data-wiz-summary></div>'
+            . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-wiz-back>&larr; Back</button><button type="submit" class="btn-acts btn-acts-primary">Create User</button></div></div>'
+            . '</form></div></div>';
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{status: int, html: string}
+     */
+    public function handleCreateUser(array $session, array $post, string $ip): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        HttpGuard::requireRole($session, 'MIS_ADMIN', 'SECRETARIAT', 'CHAIRPERSON');
+        HttpGuard::requireFreshStepUp($session, 300);
+
+        $actorId = HttpGuard::authenticatedOfficerId($session);
+        $fullName = trim((string) ($post['full_name'] ?? ''));
+        $title = trim((string) ($post['institutional_title'] ?? ''));
+        $instId = isset($post['institute_id']) && (int) $post['institute_id'] > 0 ? (int) $post['institute_id'] : null;
+        $roleCode = trim((string) ($post['role_code'] ?? 'PIC'));
+        $rawKeys = (string) ($post['dual_hat_keys'] ?? '');
+        $dualHatKeys = array_values(array_filter(array_map('trim', explode(',', $rawKeys)), static fn (string $v): bool => $v !== ''));
+
+        $newOfficerId = $this->roster->createOfficer($fullName, $title, $instId, [$roleCode !== '' ? $roleCode : 'PIC'], $dualHatKeys);
+
+        $loginId = trim((string) ($post['login_id'] ?? ''));
+        if ($loginId !== '') {
+            $token = $this->auth->issueToken($newOfficerId, $loginId, 'ACTIVATE', $actorId, 172800, $ip);
+            $url = '/activate?token=' . $token;
+            $banner = '<div class="alert alert-ok"><strong>User &ldquo;' . LayoutView::e($fullName) . '&rdquo; added &amp; One-Time Activation Link issued (valid 48h, zero email sent):</strong>'
+                . '<div class="code-box" id="issued-code">' . LayoutView::e($url) . '</div>'
+                . '<button type="button" class="btn btn-secondary btn-sm" data-copy-target="issued-code">Copy Link</button></div>';
+            return ['status' => 200, 'html' => $this->showRoster($session, $banner)];
+        }
+
+        return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">User <strong>' . LayoutView::e($fullName) . '</strong> added to Officer Roster. Click <strong>Issue Invite</strong> to generate an activation link.</div>')];
     }
 
     /**

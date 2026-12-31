@@ -294,6 +294,8 @@ try {
         $send($govCtrl->handlePaymentPost($session, $_POST));
     } elseif ($uriPath === '/roster' && $method === 'GET') {
         echo $rosterCtrl->showRoster($session);
+    } elseif ($uriPath === '/roster/create' && $method === 'POST') {
+        $send($rosterCtrl->handleCreateUser($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/invite' && $method === 'POST') {
         $send($rosterCtrl->handleInvite($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/reset-code' && $method === 'POST') {

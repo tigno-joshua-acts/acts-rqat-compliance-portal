@@ -295,6 +295,27 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const invBtn = event.target.closest('[data-roster-invite]');
+  if (invBtn) {
+    const off = JSON.parse(invBtn.getAttribute('data-roster-invite') || '{}');
+    const modal = document.getElementById('modal-roster-invite');
+    if (modal) {
+      resetWizardModal(modal);
+      document.getElementById('inv-oid').value = off.officer_id || '';
+      const loginInp = document.getElementById('inv-login');
+      if (loginInp) {
+        loginInp.value = off.login_id || '';
+      }
+      const banner = document.getElementById('inv-officer-banner');
+      if (banner) {
+        banner.textContent = `${off.full_name || 'Officer'} (${off.institute || 'Institutional'} • ${off.roles || 'PIC'} • ${off.status || 'Pending'})`;
+      }
+      modal.hidden = false;
+      loginInp?.focus();
+    }
+    return;
+  }
+
   const strBtn = event.target.closest('[data-edit-structure]');
   if (strBtn) {
     const row = JSON.parse(strBtn.getAttribute('data-edit-structure') || '{}');

@@ -131,4 +131,57 @@ final class RosterRepository
             throw $e;
         }
     }
+
+    /**
+     * @param list<string> $roleCodes
+     * @param list<string> $dualHatKeys
+     */
+    public function createOfficer(
+        string $fullName,
+        string $institutionalTitle,
+        ?int $instituteId,
+        array $roleCodes,
+        array $dualHatKeys = []
+    ): int {
+        $cleanName = trim($fullName);
+        $cleanTitle = trim($institutionalTitle);
+        if ($cleanName === '' || $cleanTitle === '') {
+            throw new \RuntimeException('Full name and institutional title are required.', 422);
+        }
+        if ($this->findOfficerByName($cleanName) !== null) {
+            throw new \RuntimeException('An officer with that full name already exists.', 422);
+        }
+        $cleanRoles = array_values(array_unique(array_filter(array_map('trim', $roleCodes), static fn (string $r): bool => $r !== '')));
+        if ($cleanRoles === []) {
+            $cleanRoles = ['PIC'];
+        }
+        $cleanKeys = array_values(array_unique(array_filter(array_map('trim', $dualHatKeys), static fn (string $k): bool => $k !== '')));
+
+        $this->pdo->beginTransaction();
+        try {
+            $ins = $this->pdo->prepare(
+                'INSERT INTO officers (full_name, institutional_title, institute_id, dual_hat_conflict_keys, is_active)
+                 VALUES (?, ?, ?, ?, 1)'
+            );
+            $ins->execute([
+                $cleanName,
+                $cleanTitle,
+                $instituteId !== null && $instituteId > 0 ? $instituteId : null,
+                json_encode($cleanKeys, JSON_THROW_ON_ERROR),
+            ]);
+            $officerId = (int) $this->pdo->lastInsertId();
+
+            $rIns = $this->pdo->prepare(
+                'INSERT INTO officer_roles (officer_id, role_code, institute_scope, valid_until) VALUES (?, ?, NULL, NULL)'
+            );
+            foreach ($cleanRoles as $role) {
+                $rIns->execute([$officerId, $role]);
+            }
+            $this->pdo->commit();
+            return $officerId;
+        } catch (\Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+    }
 }

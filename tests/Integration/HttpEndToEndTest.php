@@ -163,6 +163,17 @@ return [
             TestAssert::assertTrue(preg_match('/\/activate\?token=([a-f0-9]+)/', $okInvite['body'], $im) === 1, 'Extract invite token');
             $mockToken = $im[1];
 
+            $okCreate = $http('POST', '/roster/create', [
+                '_csrf' => $csrfAdmin,
+                'full_name' => 'New E2E Officer',
+                'institutional_title' => 'BSCS QA Coordinator',
+                'role_code' => 'PIC',
+                'login_id' => 'new.e2e.officer@actscolleges.edu.ph',
+            ], (string) $cookieJarAdmin);
+            TestAssert::assertSame(200, $okCreate['status']);
+            TestAssert::assertContains('New E2E Officer', $okCreate['body']);
+            TestAssert::assertContains('/activate?token=', $okCreate['body']);
+
             // 6. Activate & login as MOCK_EVALUATOR_READONLY -> GET /applications 200, POST /applications 403
             $mActGet = $http('GET', '/activate?token=' . urlencode($mockToken));
             TestAssert::assertSame(200, $mActGet['status']);
