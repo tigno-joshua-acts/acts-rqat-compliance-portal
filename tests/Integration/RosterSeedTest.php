@@ -63,6 +63,7 @@ return [
 
         $caindoy = $repo->findOfficerByName('CAINDOY, VANESSA');
         TestAssert::assertTrue($caindoy !== null);
+        TestAssert::assertSame(['PIC'], $caindoy['roles'], 'Idempotent re-seed must not duplicate NULL-scope officer_roles');
         TestAssert::assertTrue(in_array('REGISTRAR', $caindoy['dual_hat_conflict_keys'], true));
         TestAssert::assertTrue(in_array('NSTP', $caindoy['dual_hat_conflict_keys'], true));
         TestAssert::assertTrue(is_array($res2));

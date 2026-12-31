@@ -50,6 +50,7 @@ final class V4MigrationService
             'descriptions_seeded' => $this->seedRequirementDescriptions(),
             'raw_findings_seeded' => $this->seedRawEvaluationFindings(),
             'rqat_remarks_standardized' => $this->standardizeRqatRemarksTag(),
+            'roles_deduplicated' => $this->deduplicateOfficerRoles(),
             'drive_links_seeded' => $this->seedDriveLinks(),
         ];
     }
@@ -844,6 +845,21 @@ final class V4MigrationService
                 SET tag = 'Review Insight'
                 WHERE tag = 'Blocker / Issue'
                   AND (body LIKE '[CHED-NCR %' OR body LIKE '[Not Complied]%' OR body LIKE '[ACTS-%')";
+        return $this->pdo->exec($sql) ?: 0;
+    }
+
+    /**
+     * Removes duplicate NULL-scope officer_roles rows caused by NULL != NULL in UNIQUE indexes.
+     */
+    private function deduplicateOfficerRoles(): int
+    {
+        $sql = 'DELETE r1 FROM officer_roles r1
+                INNER JOIN officer_roles r2
+                    ON r1.officer_id = r2.officer_id
+                   AND r1.role_code = r2.role_code
+                   AND r1.institute_scope IS NULL
+                   AND r2.institute_scope IS NULL
+                   AND r1.officer_role_id > r2.officer_role_id';
         return $this->pdo->exec($sql) ?: 0;
     }
 }
