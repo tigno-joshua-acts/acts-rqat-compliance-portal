@@ -10,9 +10,19 @@ concurrency:
   group: rqat-portal-prod
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  security:
+    name: Security & Syntax Checks
+    uses: ./.github/workflows/ci-security.yml
+    with:
+      ref: main
+
   deploy:
     name: Validate & Deploy (PROD)
+    needs: security
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -104,3 +114,17 @@ jobs:
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             "${REMOTE_USER}@${REMOTE_HOST}" \
             "if [ ! -f \"\$HOME/secrets/rqat/.env.${APP_ENV_SHORT}\" ]; then echo '::warning::Missing \$HOME/secrets/rqat/.env.${APP_ENV_SHORT} on cPanel server.'; fi"
+
+      - name: Post-deploy HTTP & security header smoke
+        run: |
+          set -euo pipefail
+          URL="https://prod.rqat.actscolleges.edu.ph/login"
+          if ! HEADERS="$(curl -sS -D - -o /dev/null --max-time 15 "$URL")"; then
+            echo "::warning::Could not reach $URL (check DNS/SSL)."
+            exit 0
+          fi
+          echo "$HEADERS" | head -n 1 | grep -Eq ' 200 ' || { echo "::error::Expected HTTP 200 from $URL"; exit 1; }
+          for h in x-frame-options x-content-type-options content-security-policy; do
+            echo "$HEADERS" | grep -iq "^${h}:" || { echo "::error::Missing security header: ${h}"; exit 1; }
+          done
+          echo "PASS: $URL returned 200 with required security headers."
