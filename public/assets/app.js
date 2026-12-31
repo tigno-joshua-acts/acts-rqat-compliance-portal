@@ -596,6 +596,14 @@ document.addEventListener('change', (e) => {
     }
     return;
   }
+  const desc = e.target.closest('[data-toggle-desc]');
+  if (desc) {
+    const sheet = document.getElementById('pchk-sheet');
+    if (sheet) {
+      sheet.classList.toggle('is-desc-hidden', !desc.checked);
+    }
+    return;
+  }
   const sel = e.target.closest('form[data-auto-submit] select');
   if (sel && sel.form) {
     sel.form.submit();

@@ -1114,6 +1114,7 @@ final class V4PortalController
             . '</div>'
             . '<div class="print-toolbar-right">'
             . '<label class="print-cover-toggle"><input type="checkbox" checked data-toggle-cover> Include Cover Directive</label>'
+            . '<label class="print-cover-toggle"><input type="checkbox" checked data-toggle-desc> Show Descriptions</label>'
             . '<span class="print-hint-pill">' . $total . ' items &bull; ' . $pct . '%</span>'
             . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
             . '</div></div>';
@@ -1167,13 +1168,23 @@ final class V4PortalController
                         . $chkBox($status === 'For Review', 'For Review (0.50)')
                         . $chkBox($status === 'Finalized', 'Finalized (1.00)');
 
+                    $revUrl = trim((string) ($r['for_review_url'] ?? ''));
+                    $finUrl = trim((string) ($r['finalized_url'] ?? ''));
                     if ($isExec) {
                         $proofHtml = '<div class="pchk-proof-line">&#9633; Action task &mdash; no PDF</div>';
+                        if ($revUrl !== '') {
+                            $proofHtml .= '<div class="pchk-proof-line">&#9745; Working Folder: <a class="ched-drive-link" href="' . LayoutView::e($revUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($revUrl) . '</a></div>';
+                        }
+                        if ($finUrl !== '') {
+                            $proofHtml .= '<div class="pchk-proof-line">&#9745; Final PDF: <a class="ched-drive-link" href="' . LayoutView::e($finUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($finUrl) . '</a></div>';
+                        }
                     } else {
-                        $hasRev = !empty($r['for_review_url']);
-                        $hasFin = !empty($r['finalized_url']);
-                        $proofHtml = '<div class="pchk-proof-line">' . ($hasRev ? '&#9745;' : '&#9744;') . ' Working Folder</div>'
-                            . '<div class="pchk-proof-line">' . ($hasFin ? '&#9745;' : '&#9744;') . ' Final PDF</div>';
+                        $proofHtml = '<div class="pchk-proof-line">' . ($revUrl !== '' ? '&#9745;' : '&#9744;') . ' Working Folder'
+                            . ($revUrl !== '' ? ': <a class="ched-drive-link" href="' . LayoutView::e($revUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($revUrl) . '</a>' : '')
+                            . '</div>'
+                            . '<div class="pchk-proof-line">' . ($finUrl !== '' ? '&#9745;' : '&#9744;') . ' Final PDF'
+                            . ($finUrl !== '' ? ': <a class="ched-drive-link" href="' . LayoutView::e($finUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($finUrl) . '</a>' : '')
+                            . '</div>';
                     }
 
                     $qaRemarks = '';
@@ -1189,7 +1200,7 @@ final class V4PortalController
                         . ($findingSummary !== '' ? '<div class="pchk-sub mt-xs">' . LayoutView::e($findingSummary) . '</div>' : '<div class="pchk-sub muted-sm">CHED Instrument Criterion</div>')
                         . '</td>'
                         . '<td><strong>' . LayoutView::e((string) $r['required_artifact']) . '</strong>'
-                        . ($desc !== '' ? '<div class="pchk-sub mt-xs">' . LayoutView::e($desc) . '</div>' : '')
+                        . ($desc !== '' ? '<div class="pchk-sub pchk-req-desc mt-xs">' . LayoutView::e($desc) . '</div>' : '')
                         . '</td>'
                         . '<td><div><strong>' . LayoutView::e($progScope) . '</strong></div>'
                         . '<div class="pchk-sub mt-xs">Lead: ' . LayoutView::e((string) ($r['lead_name'] ?? '')) . '</div>'

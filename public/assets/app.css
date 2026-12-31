@@ -2142,6 +2142,7 @@ tr[data-part].is-part-hidden { display: none; }
 .print-page-badge { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #475569; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 999px; padding: 0.18rem 0.6rem; margin-bottom: 0.65rem; }
 .pchk-sheet.is-cover-hidden .pchk-cover-page { display: none !important; }
 .pchk-sheet.is-cover-hidden .pchk-attachment-page { margin-top: 0; border-top: none; padding-top: 0; }
+.pchk-sheet.is-desc-hidden .pchk-req-desc { display: none !important; }
 .pchk-attachment-page { margin-top: 1.75rem; border-top: 2px dashed #cbd5e1; padding-top: 1.25rem; }
 .ched-revised-line { text-align: right; font-style: italic; font-size: 10.5px; color: #374151; margin-bottom: 0.35rem; }
 .ched-letterhead { display: flex; align-items: center; justify-content: center; gap: 1.25rem; margin-bottom: 0.75rem; }

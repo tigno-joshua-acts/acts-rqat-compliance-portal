@@ -111,6 +111,7 @@ return [
         $pdo = Database::pdo('test');
         \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
         (new V4MigrationService($pdo))->backfill();
+        $pdo->exec("UPDATE v3_deliverables SET for_review_url = 'https://drive.google.com/drive/folders/test-rev-url', finalized_url = 'https://drive.google.com/drive/folders/test-fin-url' WHERE archived_at IS NULL LIMIT 1");
         $ctrl = new \App\Http\V4PortalController($pdo);
         $session = [
             'officer_id' => 1,
@@ -130,6 +131,9 @@ return [
         TestAssert::assertContains('For Review (0.50)', $html);
         TestAssert::assertContains('Finalized (1.00)', $html);
         TestAssert::assertContains('data-print-page', $html);
+        TestAssert::assertContains('data-toggle-desc', $html);
+        TestAssert::assertContains('pchk-req-desc', $html);
+        TestAssert::assertContains('ched-drive-link', $html);
         TestAssert::assertTrue(!str_contains($html, '&amp;bull;') && !str_contains($html, '&amp;mdash;'), 'Personal checklist must not double-escape HTML entities');
         TestAssert::assertTrue(!str_contains($html, 'ISO '), 'Personal checklist must remain zero-ISO compliant');
     },
