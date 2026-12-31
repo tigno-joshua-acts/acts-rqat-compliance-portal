@@ -416,7 +416,11 @@ document.addEventListener('click', (event) => {
         opt.selected = targetSid !== '' && opt.value === targetSid;
       });
     }
-    document.getElementById('modal-edit-structure').hidden = false;
+    const strModal = document.getElementById('modal-edit-structure');
+    if (strModal) {
+      resetWizardModal(strModal);
+      openModal(strModal, editBtn);
+    }
     return;
   }
 
@@ -426,7 +430,11 @@ document.addEventListener('click', (event) => {
     document.getElementById('arc-id').value = row.deliverable_id || '';
     document.getElementById('arc-ver').value = row.row_version || 1;
     document.getElementById('arc-title').textContent = row.title || '';
-    document.getElementById('modal-archive-deliverable').hidden = false;
+    const arcModal = document.getElementById('modal-archive-deliverable');
+    if (arcModal) {
+      resetWizardModal(arcModal);
+      openModal(arcModal, arcBtn);
+    }
     return;
   }
 
