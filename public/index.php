@@ -27,8 +27,10 @@ use App\Security\TotpService;
 
 $uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 if (PHP_SAPI === 'cli-server') {
-    $staticFile = __DIR__ . str_replace('/', DIRECTORY_SEPARATOR, $uriPath);
-    if ($uriPath !== '/' && is_file($staticFile)) {
+    $baseDir = realpath(__DIR__);
+    $staticFile = realpath(__DIR__ . str_replace('/', DIRECTORY_SEPARATOR, $uriPath));
+    if ($uriPath !== '/' && $baseDir !== false && $staticFile !== false
+        && str_starts_with($staticFile, $baseDir . DIRECTORY_SEPARATOR) && is_file($staticFile)) {
         return false;
     }
 }

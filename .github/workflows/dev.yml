@@ -42,7 +42,7 @@ jobs:
             clone --depth=1 --branch dev "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.2'
           coverage: none
