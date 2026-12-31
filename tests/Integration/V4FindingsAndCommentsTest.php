@@ -6,6 +6,7 @@ use App\Domain\V4DashboardService;
 use App\Domain\V4EvaluationService;
 use App\Domain\V4MigrationService;
 use App\Domain\V4TrackerService;
+use App\Http\V4PortalController;
 
 return [
     'V4FindingsAndCommentsTest::testSeparationRbacAndResolveReopenLifecycle' => static function (): void {
@@ -153,5 +154,67 @@ return [
         TestAssert::assertTrue((bool) ($delRes['deleted'] ?? false), 'deleteComment must confirm deletion');
         $cnt = (int) $pdo->query("SELECT COUNT(*) FROM v4_deliverable_comments WHERE comment_id = $fid")->fetchColumn();
         TestAssert::assertSame(0, $cnt, 'Deleted finding must no longer exist in DB');
+    },
+    'V4FindingsAndCommentsTest::testCriterionWorkbenchAttachesFindingsAndCommentsToEachDeliverable' => static function (): void {
+        $pdo = Database::pdo('test');
+        (new V4MigrationService($pdo))->backfill();
+        $tracker = new V4TrackerService($pdo);
+        $chairId = (int) $tracker->listActiveOfficers()[0]['officer_id'];
+
+        $secRow = $pdo->query(
+            'SELECT m.program_code, m.section_id, COUNT(*) AS cnt
+             FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             WHERE d.archived_at IS NULL
+             GROUP BY m.program_code, m.section_id
+             HAVING cnt >= 2
+             LIMIT 1'
+        )->fetch(PDO::FETCH_ASSOC);
+        TestAssert::assertTrue(is_array($secRow), 'Need a criterion with at least 2 deliverables');
+        $prog = (string) $secRow['program_code'];
+        $secId = (int) $secRow['section_id'];
+
+        $dStmt = $pdo->prepare(
+            'SELECT m.deliverable_id FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             WHERE m.program_code = ? AND m.section_id = ? AND d.archived_at IS NULL
+             ORDER BY m.deliverable_id ASC LIMIT 2'
+        );
+        $dStmt->execute([$prog, $secId]);
+        $dids = $dStmt->fetchAll(PDO::FETCH_COLUMN);
+        $d1 = (int) $dids[0];
+        $d2 = (int) $dids[1];
+
+        $tracker = new V4TrackerService($pdo);
+        $findingBody = 'UNIQUE_DELIV_FINDING_' . uniqid('', true);
+        $noteBody = 'UNIQUE_DELIV_NOTE_' . uniqid('', true);
+        $tracker->addComment($d1, $chairId, 'Review Insight', $findingBody, ['CHAIRPERSON']);
+        $tracker->addComment($d1, $chairId, 'Progress Note', $noteBody, ['CHAIRPERSON']);
+
+        $ctrl = new V4PortalController($pdo);
+        $html = $ctrl->showCriterionWorkbench([
+            'officer_id' => $chairId,
+            'full_name' => 'Chair Tester',
+            'roles' => ['CHAIRPERSON'],
+            'csrf_token' => 'test-csrf',
+        ], ['program' => $prog, 'section_id' => (string) $secId]);
+
+        TestAssert::assertContains('data-crit-expand="deliv-ctx-' . $d1 . '"', $html, 'Deliverable row should have expand toggle');
+        TestAssert::assertContains('id="deliv-ctx-' . $d1 . '"', $html, 'Deliverable should have nested drawer row');
+        TestAssert::assertContains('<h2>Pinned Steering Committee Findings</h2>', $html, 'Right-hand rollup findings card must remain');
+        TestAssert::assertContains('<h2>Area Comments &amp; Activity Stream</h2>', $html, 'Right-hand rollup comments card must remain');
+
+        $pos1 = strpos($html, 'id="deliv-ctx-' . $d1 . '"');
+        $pos2 = strpos($html, 'id="deliv-ctx-' . $d2 . '"');
+        TestAssert::assertTrue($pos1 !== false && $pos2 !== false, 'Both deliverable drawers must exist');
+        $end1 = strpos($html, '</tr>', $pos1);
+        $drawer1 = substr($html, $pos1, ($end1 !== false ? $end1 - $pos1 : 4000));
+        $end2 = strpos($html, '</tr>', $pos2);
+        $drawer2 = substr($html, $pos2, ($end2 !== false ? $end2 - $pos2 : 4000));
+
+        TestAssert::assertContains($findingBody, $drawer1, 'Attached finding must render inside deliverable 1 drawer');
+        TestAssert::assertContains($noteBody, $drawer1, 'Attached note must render inside deliverable 1 drawer');
+        TestAssert::assertContains('name="deliverable_id" value="' . $d1 . '"', $drawer1, 'Drawer 1 must include pre-targeted composer');
+        TestAssert::assertTrue(!str_contains($drawer2, $findingBody), 'Deliverable 1 finding must not leak into deliverable 2 drawer');
     },
 ];

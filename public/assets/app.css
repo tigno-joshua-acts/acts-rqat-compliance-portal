@@ -1182,6 +1182,23 @@ tr.is-flat-hidden, tr.is-group-hidden { display: none !important; }
 
 .nested-table { width: 100%; border-collapse: collapse; font-size: 0.77rem; }
 
+.nested-deliv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.nested-deliv-col h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--acts-royal);
+}
+
+@media (max-width: 900px) {
+  .nested-deliv-grid { grid-template-columns: 1fr; }
+}
+
 .nested-table th {
   background: #e2e8f0;
   color: var(--text);

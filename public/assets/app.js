@@ -66,6 +66,16 @@ document.addEventListener('click', (event) => {
     document.querySelectorAll('tr[data-cw-type]').forEach((tr) => {
       tr.hidden = kind !== 'ALL' && tr.getAttribute('data-cw-type') !== kind;
     });
+    document.querySelectorAll('tr[data-cw-child-of]').forEach((child) => {
+      const parentId = child.getAttribute('data-cw-child-of') || '';
+      const parent = document.getElementById(`d-${parentId}`);
+      if (parent && parent.hidden) {
+        child.hidden = true;
+      } else {
+        const btn = document.querySelector(`[data-crit-expand="deliv-ctx-${parentId}"]`);
+        child.hidden = !(btn && btn.getAttribute('aria-expanded') === 'true');
+      }
+    });
   }
 });
 
