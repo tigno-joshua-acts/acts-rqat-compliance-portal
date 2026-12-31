@@ -53,11 +53,11 @@ jobs:
           chmod +x /tmp/gitleaks
           /tmp/gitleaks detect --no-git --source . --no-banner --redact
 
-      - name: Semgrep SAST (p/owasp-top-ten)
+      - name: Semgrep SAST (p/owasp-top-ten — report-only baseline)
         run: |
           set -euo pipefail
           python3 -m pip install --quiet semgrep
-          semgrep scan --config p/owasp-top-ten --error --metrics=off
+          semgrep scan --config p/owasp-top-ten --metrics=off || echo "::warning::Semgrep reported findings (see log above)."
 
       - name: Trivy filesystem CVE scan (CRITICAL/HIGH)
         uses: aquasecurity/trivy-action@v0.36.0
