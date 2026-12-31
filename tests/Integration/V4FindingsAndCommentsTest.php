@@ -201,19 +201,23 @@ return [
 
         TestAssert::assertContains('data-crit-expand="deliv-ctx-' . $d1 . '"', $html, 'Deliverable row should have expand toggle');
         TestAssert::assertContains('id="deliv-ctx-' . $d1 . '"', $html, 'Deliverable should have nested drawer row');
-        TestAssert::assertContains('<h2>Pinned Steering Committee Findings</h2>', $html, 'Right-hand rollup findings card must remain');
-        TestAssert::assertContains('<h2>Area Comments &amp; Activity Stream</h2>', $html, 'Right-hand rollup comments card must remain');
+        TestAssert::assertContains('<h2>Evaluator Observations</h2>', $html, 'Evaluator Observations card must remain');
+        TestAssert::assertTrue(!str_contains($html, '<h2>Pinned Steering Committee Findings</h2>'), 'Retired area-wide Pinned Findings card must be removed');
+        TestAssert::assertTrue(!str_contains($html, '<h2>Area Comments &amp; Activity Stream</h2>'), 'Retired area-wide Comments card must be removed');
 
         $pos1 = strpos($html, 'id="deliv-ctx-' . $d1 . '"');
         $pos2 = strpos($html, 'id="deliv-ctx-' . $d2 . '"');
         TestAssert::assertTrue($pos1 !== false && $pos2 !== false, 'Both deliverable drawers must exist');
         $end1 = strpos($html, '</tr>', $pos1);
-        $drawer1 = substr($html, $pos1, ($end1 !== false ? $end1 - $pos1 : 4000));
+        $drawer1 = substr($html, $pos1, ($end1 !== false ? $end1 - $pos1 : 8000));
         $end2 = strpos($html, '</tr>', $pos2);
-        $drawer2 = substr($html, $pos2, ($end2 !== false ? $end2 - $pos2 : 4000));
+        $drawer2 = substr($html, $pos2, ($end2 !== false ? $end2 - $pos2 : 8000));
 
         TestAssert::assertContains($findingBody, $drawer1, 'Attached finding must render inside deliverable 1 drawer');
         TestAssert::assertContains($noteBody, $drawer1, 'Attached note must render inside deliverable 1 drawer');
+        TestAssert::assertContains('data-filter-target="deliv-findings-' . $d1 . '"', $drawer1, 'Drawer 1 must have per-requirement findings filter pills');
+        TestAssert::assertContains('data-filter-target="deliv-comments-' . $d1 . '"', $drawer1, 'Drawer 1 must have per-requirement comments filter pills');
+        TestAssert::assertContains('insights-feed-scroll', $drawer1, 'Drawer 1 must use scrollable feed for large sets');
         TestAssert::assertContains('name="deliverable_id" value="' . $d1 . '"', $drawer1, 'Drawer 1 must include pre-targeted composer');
         TestAssert::assertTrue(!str_contains($drawer2, $findingBody), 'Deliverable 1 finding must not leak into deliverable 2 drawer');
     },

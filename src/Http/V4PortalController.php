@@ -647,12 +647,18 @@ final class V4PortalController
             $dFindings = $findingsByDeliv[$did] ?? [];
             $dComments = $commentsByDeliv[$did] ?? [];
             $dOpenF = 0;
+            $dResF = 0;
+            $dArchF = 0;
             $dFindingsHtml = '';
             foreach ($dFindings as $fn) {
-                if (empty($fn['resolved_at']) && empty($fn['archived_at'])) {
+                if (!empty($fn['archived_at'])) {
+                    $dArchF++;
+                } elseif (empty($fn['resolved_at'])) {
                     $dOpenF++;
+                } else {
+                    $dResF++;
                 }
-                $dFindingsHtml .= $this->renderFindingCard($fn, (bool) $wb['is_steering'], false);
+                $dFindingsHtml .= $this->renderFindingCard($fn, (bool) $wb['is_steering'], true);
             }
             if ($dFindingsHtml === '') {
                 $dFindingsHtml = '<div class="muted-sm">No Steering Committee findings recorded for this requirement.</div>';
@@ -667,6 +673,22 @@ final class V4PortalController
 
             $totF = count($dFindings);
             $totC = count($dComments);
+            $dFindingFilter = $totF > 0
+                ? '<div class="filter-pills" data-filter-group="deliv-findings" data-filter-target="deliv-findings-' . $did . '">'
+                . '<button type="button" class="filter-pill is-active" data-filter-val="open">Open (' . $dOpenF . ')</button>'
+                . '<button type="button" class="filter-pill" data-filter-val="resolved">Resolved (' . $dResF . ')</button>'
+                . ($dArchF > 0 ? '<button type="button" class="filter-pill" data-filter-val="archived">Archived (' . $dArchF . ')</button>' : '')
+                . '<button type="button" class="filter-pill" data-filter-val="all">All (' . $totF . ')</button>'
+                . '</div>'
+                : '';
+            $dCommFilter = $totC > 0
+                ? '<div class="filter-pills" data-filter-group="deliv-comments" data-filter-target="deliv-comments-' . $did . '">'
+                . '<button type="button" class="filter-pill is-active" data-filter-val="all">All (' . $totC . ')</button>'
+                . '<button type="button" class="filter-pill" data-filter-val="note">Notes</button>'
+                . '<button type="button" class="filter-pill" data-filter-val="audit">Audit</button>'
+                . '</div>'
+                : '';
+
             $expandBtn = '<button type="button" class="crit-expand-btn" data-crit-expand="deliv-ctx-' . $did . '" aria-expanded="false">'
                 . '&#9656; Findings (' . $totF . ') &middot; Notes (' . $totC . ')</button>';
 
@@ -688,16 +710,20 @@ final class V4PortalController
                 . '<span class="badge-acts ' . ($dOpenF > 0 ? 'badge-warn' : 'badge-info') . '">' . $dOpenF . ' Open Findings &bull; ' . $totC . ' Notes</span>'
                 . '</div>'
                 . '<div class="nested-deliv-grid">'
-                . '<div class="nested-deliv-col"><h3>Pinned Steering Committee Findings</h3><div class="insights-feed">' . $dFindingsHtml . '</div></div>'
-                . '<div class="nested-deliv-col"><h3>Comments &amp; Activity Stream</h3><div class="insights-feed">' . $dCommHtml . '</div>' . $inlineComposer . '</div>'
+                . '<div class="nested-deliv-col"><h3>Pinned Steering Committee Findings</h3>' . $dFindingFilter . '<div class="insights-feed insights-feed-scroll" id="deliv-findings-' . $did . '">' . $dFindingsHtml . '</div></div>'
+                . '<div class="nested-deliv-col"><h3>Comments &amp; Activity Stream</h3>' . $dCommFilter . '<div class="insights-feed insights-feed-scroll" id="deliv-comments-' . $did . '">' . $dCommHtml . '</div>' . $inlineComposer . '</div>'
                 . '</div></div></td></tr>';
         }
         if ($taskRows === '') {
             $taskRows = '<tr><td colspan="6" class="muted-sm">No tasks linked to this Area yet.</td></tr>';
         }
 
+        $addFindingBtn = ($wb['is_steering'] && $wb['tasks'] !== [])
+            ? '<button type="button" class="btn-acts btn-acts-outline" data-open-modal="modal-add-finding">+ Add Finding</button>'
+            : '';
+
         $leftCol = '<section class="panel-card" aria-label="Focused Area Tracker">'
-            . '<div class="panel-header"><h2>Focused Area Tracker</h2>' . $addTaskBtn . '</div>'
+            . '<div class="panel-header"><h2>Focused Area Tracker</h2><div class="row-actions-wrap">' . $addFindingBtn . $addTaskBtn . '</div></div>'
             . '<div class="toolbar-strip"><div class="filter-pills" role="group" aria-label="Filter by Task Type">'
             . '<button type="button" class="filter-pill-btn is-active" data-cw-filter="ALL">All (' . count($wb['tasks']) . ')</button>'
             . '<button type="button" class="filter-pill-btn" data-cw-filter="DOCUMENT">Documents (DOC)</button>'
@@ -706,45 +732,12 @@ final class V4PortalController
             . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">ID &amp; Type</th><th scope="col">Document / Execution Task</th><th scope="col">Status</th><th scope="col">Lead PIC &amp; Reassignment</th><th scope="col">Working Folder &amp; Final PDF</th><th scope="col">Actions</th></tr></thead><tbody>'
             . $taskRows . '</tbody></table></div></section>';
 
-        // Right column: Pinned Steering Committee Findings + Evaluator Observations + Area Comments & Activity Stream
-        $openCnt = (int) ($wb['open_findings_count'] ?? 0);
-        $resCnt = (int) ($wb['resolved_findings_count'] ?? 0);
-        $archCnt = (int) ($wb['archived_findings_count'] ?? 0);
-        $findingsHtml = '';
-        foreach ($wb['pinned_findings'] as $fn) {
-            $findingsHtml .= $this->renderFindingCard($fn, (bool) $wb['is_steering'], true);
-        }
-        if ($findingsHtml === '') {
-            $findingsHtml = '<div class="muted-sm">No Steering Committee findings recorded for this Area.</div>';
-        }
-
-        $findingFilterBar = $wb['pinned_findings'] !== []
-            ? '<div class="filter-pills" data-filter-group="findings">'
-            . '<button type="button" class="filter-pill is-active" data-filter-val="open">Open (' . $openCnt . ')</button>'
-            . '<button type="button" class="filter-pill" data-filter-val="resolved">Resolved (' . $resCnt . ')</button>'
-            . ($archCnt > 0 ? '<button type="button" class="filter-pill" data-filter-val="archived">Archived (' . $archCnt . ')</button>' : '')
-            . '<button type="button" class="filter-pill" data-filter-val="all">All (' . ($openCnt + $resCnt + $archCnt) . ')</button>'
-            . '</div>'
-            : '';
-
-        $addFindingBtn = ($wb['is_steering'] && $wb['tasks'] !== [])
-            ? '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-open-modal="modal-add-finding">+ Add Finding</button>'
-            : '';
-
         $obsEditBtn = $wb['is_steering']
             ? '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-open-modal="modal-obs">Edit Observations</button>'
             : '';
 
-        $obsCard = '<section class="panel-card"><div class="panel-header"><h2>Evaluator Observations</h2>' . $obsEditBtn . '</div>'
+        $obsCard = '<section class="panel-card mt-md"><div class="panel-header"><h2>Evaluator Observations</h2>' . $obsEditBtn . '</div>'
             . '<div class="panel-body"><p class="wb-obs-text">' . LayoutView::e((string) ($crit['evidence_notes'] ?: 'No observations recorded yet.')) . '</p></div></section>';
-
-        $commHtml = '';
-        foreach ($wb['comments'] as $cm) {
-            $commHtml .= $this->renderCommentCard($cm);
-        }
-        if ($commHtml === '') {
-            $commHtml = '<div class="muted-sm">No comments or audit entries yet.</div>';
-        }
 
         $taskOptions = '';
         foreach ($wb['tasks'] as $t) {
@@ -752,31 +745,6 @@ final class V4PortalController
             $tTitle = mb_strimwidth((string) ($t['required_artifact'] ?? ''), 0, 52, '...');
             $taskOptions .= '<option value="' . (int) $t['deliverable_id'] . '">' . LayoutView::e($tCode . ($tTitle !== '' ? ' — ' . $tTitle : '')) . '</option>';
         }
-        $composer = $taskOptions !== ''
-            ? '<form class="comment-form comment-form-v4" data-api-form="/api/tracker/comment">'
-            . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
-            . '<input type="hidden" name="tag" value="Progress Note">'
-            . '<div class="comment-form-row">'
-            . '<select name="deliverable_id" aria-label="Task">' . $taskOptions . '</select>'
-            . '</div>'
-            . '<textarea name="body" rows="2" placeholder="Add a progress note or status update for this requirement..." required></textarea>'
-            . '<button type="submit" class="btn-acts btn-acts-primary btn-acts-sm comment-submit-btn">Post Progress Note</button>'
-            . '</form>'
-            : '';
-
-        $commentFilterBar = $wb['comments'] !== []
-            ? '<div class="filter-pills" data-filter-group="comments">'
-            . '<button type="button" class="filter-pill is-active" data-filter-val="all">All</button>'
-            . '<button type="button" class="filter-pill" data-filter-val="note">Notes</button>'
-            . '<button type="button" class="filter-pill" data-filter-val="audit">Audit</button>'
-            . '</div>'
-            : '';
-
-        $rightCol = '<div class="wb-right-stack">'
-            . '<section class="panel-card"><div class="panel-header"><h2>Pinned Steering Committee Findings</h2>' . $addFindingBtn . '</div><div class="panel-body">' . $findingFilterBar . '<div class="insights-feed" id="findings-feed">' . $findingsHtml . '</div></div></section>'
-            . $obsCard
-            . '<section class="panel-card"><div class="panel-header"><h2>Area Comments &amp; Activity Stream</h2></div><div class="panel-body">' . $composer . $commentFilterBar . '<div class="insights-feed" id="comments-feed">' . $commHtml . '</div></div></section>'
-            . '</div>';
 
         $obsModal = $this->wrapWizardModal(
             'modal-obs',
@@ -821,7 +789,7 @@ final class V4PortalController
         }
 
         $modals = $this->renderSharedModals($csrf, $wb['officers'], (bool) $wb['is_steering'], $wb['program_code'], (int) $crit['section_id']) . $obsModal . $findingModals;
-        return LayoutView::render('Area Focus Workbench', $breadcrumb . $header . $hero . '<div class="workspace-split">' . $leftCol . $rightCol . '</div>' . $modals, $session);
+        return LayoutView::render('Area Focus Workbench', $breadcrumb . $header . $hero . $leftCol . $obsCard . $modals, $session);
     }
 
     /**
