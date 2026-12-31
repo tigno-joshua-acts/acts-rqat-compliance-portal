@@ -1,0 +1,102 @@
+name: Deploy RQAT Portal (TST)
+
+on:
+  push:
+    branches:
+      - tst
+  workflow_dispatch:
+
+concurrency:
+  group: rqat-portal-tst
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Validate & Deploy (TST)
+    runs-on: ubuntu-latest
+    environment: test
+    env:
+      REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+      REMOTE_PORT: ${{ secrets.REMOTE_PORT }}
+      REMOTE_USER: ${{ secrets.REMOTE_USER }}
+      TARGET_PATH: ${{ secrets.TARGET_PATH_TST }}
+      APP_ENV_SHORT: tst
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: PHP syntax check
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find . -name '*.php' -not -path './vendor/*')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No PHP files to lint."
+            exit 0
+          fi
+          failed=0
+          for file in "${files[@]}"; do
+            if ! php -l "$file" >/dev/null 2>&1; then
+              php -l "$file" || true
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "PHP syntax check failed."
+            exit 1
+          fi
+          echo "PHP syntax check passed (${#files[@]} files)."
+
+      - name: Setup SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          PORT="${REMOTE_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$REMOTE_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Deploy files via rsync over SSH
+        run: |
+          set -euo pipefail
+          PORT="${REMOTE_PORT:-22}"
+          if [ -z "$TARGET_PATH" ] || [ "$TARGET_PATH" = "/" ] || [ "${TARGET_PATH#/}" = "$TARGET_PATH" ]; then
+            echo "ERROR: TARGET_PATH_TST secret is empty or invalid." >&2
+            exit 1
+          fi
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${TARGET_PATH}'"
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='.well-known/' \
+            --exclude='cgi-bin/' \
+            --exclude='php.ini' \
+            --exclude='.user.ini' \
+            --exclude='tests/' \
+            --exclude='tasks/' \
+            --exclude='spec/' \
+            --exclude='*.md' \
+            -e "ssh -i ~/.ssh/id_deploy -p ${PORT} -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+            ./ "${REMOTE_USER}@${REMOTE_HOST}:${TARGET_PATH}/"
+
+      - name: Check external secrets file
+        run: |
+          set -euo pipefail
+          PORT="${REMOTE_PORT:-22}"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            "${REMOTE_USER}@${REMOTE_HOST}" \
+            "if [ ! -f \"\$HOME/secrets/rqat/.env.${APP_ENV_SHORT}\" ]; then echo '::warning::Missing \$HOME/secrets/rqat/.env.${APP_ENV_SHORT} on cPanel server.'; fi"
