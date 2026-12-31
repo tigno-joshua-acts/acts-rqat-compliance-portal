@@ -576,11 +576,13 @@ final class V4MigrationService
             'BSCS-DOC-010' => '[Not Complied] Obs: Two versions submitted with inconsistent signatories (Gagtan vs Pacleb) and unit totals (142u vs 150u summary). Missing 9 GE Electives, Social Issues & Professional Practice (3u), Peace Studies & IP Studies syllabi/integration, NSTP component (CWTS/LTS/ROTC), prerequisites, and PATHFIT 1 unit fix (3->2u) + PATHFIT 3-4 activities. Rec: Revise BSCS curriculum per CMO 25, separate 16u STP, and secure BOT approval.',
             'BSCS-DOC-011' => '[Not Complied] Obs: OBTLPs submitted for 1st and 2nd year only (~25 courses); none for 3rd/4th year, electives, practicum, or thesis. Sample CS112 OBTLP has unmapped CO-POs, misaligned performance indicators, misaligned methodology/assessment columns, duplicate Final Exam in Weeks 18 & 19, no rubrics, and blank unsigned "Prepared by". Rec: Complete signed OBTLPs for all 4 years, map COs to POs, align indicators/assessments, and attach rubrics.',
             'BSCS-DOC-015' => '[Not Complied] Obs: CHED-NCR Inspection Fee (PHP 15,000.00; Non-PSG PHP 30,000.00 per CAO 4, s. 2012) Official Receipt pending. Rec: Settle application and inspection fees on or before December 17, 2026.',
-            'BSEMC-DOC-002' => '[Not Complied] Obs: No proof of industry experience within the last two (2) years specifically related to BSEMC. Rec: Ensure faculty complement includes FT/PT faculty with relevant BSEMC industry experience within the last 2 years.',
-            'BSEMC-DOC-006' => '[Not Complied] Obs: None of the 5 faculty members holds an explicitly identified degree or international certification in EMC, Game Dev, Digital Animation, or Multimedia Production; duration/recency of IT experience & alignment of certs (Tigno: Appian/PEGA; Baptista: AI/Microsoft) not established. Several GE faculty lack completed Master\'s degrees; Mr. Rolly Tagalog (MAEd PE) is qualified. Rec: Document EMC specialization alignment/certs, submit Master\'s GE matrix, and include Mr. Tagalog in BSEMC PE loading.',
+            'BSEMC-DOC-001' => '[Not Complied] Obs: Mr. Roclyn Yamson listed as Program Chair (BSIT, MSIT, ongoing DIT); no dedicated BS EMC Program Chair identified. Rec: Identify a dedicated program chair for BS EMC.',
+            'BSEMC-DOC-002' => '[Not Complied] Obs: No proof of industry experience within the last two (2) years related to BS EMC; faculty teaching loads submitted across BSCS/BSIS/BSEMC without EMC course alignment. Rec: Ensure FT/PT faculty have relevant BSEMC industry experience within the last 2 years and submit supporting alignment documents.',
+            'BSEMC-DOC-006' => '[Not Complied] Obs: None of the 5 faculty members has an explicitly identified degree or international certification in Entertainment and Multimedia Computing, Game Development, Digital Animation, or Multimedia Production (Tigno: Appian/PEGA; Bautista: AI Ready ASEAN/Microsoft); duration and recency of relevant IT experience not documented. Several GE faculty lack completed Master\'s degrees (Bunghalan, Caindoy, Grijalde ongoing MAEd; Bardaje, Alambra, Fernandez, K. Lavado ongoing MBA; Mago degree unstated). Mr. Rolly Tagalog (MAEd PE) is qualified. Rec: Document EMC specialization alignment/certifications and experience recency, submit GE faculty matrix of Master\'s holders, and include Mr. Tagalog in BSEMC PE loading.',
             'BSEMC-DOC-010' => '[Not Complied] Obs: No list of off-campus computing professional activities submitted; Faculty Room has long table/chairs only without dedicated student-faculty consultation room. Rec: Submit off-campus activity certificates (last 2 years) and proof of improved faculty lounge with dedicated consultation area and computers.',
             'BSEMC-DOC-011' => '[Not Complied] Obs: GE is 27u (9 GE Electives missing); Prof/ICT/Capstone 84u vs 96u; OJT 6u (3u lacking); Total 159u (incl. 16u STP). Absence of defined EMC specialization (DAT/GD); missing 5 prescribed CMO 2/14 courses (Freehand & Digital Drawing, Principles of 3D Animation, Scriptwriting & Storyboard Design, Principles of Animation, Design Production Process); 9 EMC electives unclassified; PE 1-4 not updated to PATHFIT; no Peace/IP Studies. Rec: Revise BSEMC curriculum per CMO 2/14 & CMO 39/21 and secure BOT approval.',
             'BSEMC-DOC-012' => '[Not Complied] Obs: Capstone Project allocated 9 units (exceeds the required 6 units); 4-year OBE syllabi/rubrics incomplete. Rec: Review and justify the 9-unit Capstone Project allocation and complete signed 4-year OBTLPs.',
+            'BSEMC-DOC-014' => '[Not Complied] Obs: Hardware/software inventory, software licenses (proprietary/FOSS), course-specific lab equipment (including routers/switches), and building-wide WiFi hotspot expansion plan incomplete. Rec: Submit courses with laboratory components and needed hardware/software, current lab hardware & software inventory with licenses, and plan to expand WiFi hotspot across all floors.',
             'BSEMC-DOC-015' => '[Not Complied] Obs: BSEMC OBE & ISA compliance package incomplete (Program Outcomes, Curriculum Map & unit justification, Performance Indicators & measurement system, OBE Syllabi, Program Assessment & Evaluation system, and CQI system). Rec: Submit complete, approved BSEMC OBE/ISA documentation aligned with CMO 2/14 & CMO 25.',
             'BSEMC-DOC-016' => '[Not Complied] Obs: CHED-NCR Inspection Fee (PHP 15,000.00) Official Receipt pending (please refer to BSCS tool). Rec: Settle application and inspection fees on or before December 17, 2026.',
             'BSIS-DOC-001' => '[Not Complied] Obs: Mr. Angelo Y. Suarez designated as BSIS Program Head, but MIT listed as "Graduating, July 2026" with no diploma/TOR conferred in Dec 10 submission, no BSCpE diploma, no COE, no notarized FT appointment/commitment letter, and resume lists current FT Instructor at an external LGU university (Sept 2021-present). Rec: Submit MIT & BSCpE diplomas/TOR with SO, COEs, notarized FT appointment/commitment letter, and proof of separation/non-FT post from prior institution.',
@@ -592,8 +594,10 @@ final class V4MigrationService
         $sel = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE doc_code = ? AND archived_at IS NULL LIMIT 1');
         $upd = $this->pdo->prepare('UPDATE v3_deliverables SET finding_summary = ? WHERE deliverable_id = ?');
         $chkCmt = $this->pdo->prepare("SELECT COUNT(*) FROM v4_deliverable_comments WHERE deliverable_id = ? AND tag IN ('Review Insight', 'Blocker / Issue')");
+        $updCmt = $this->pdo->prepare("UPDATE v4_deliverable_comments SET body = ? WHERE deliverable_id = ? AND tag = 'Review Insight' AND (body LIKE '[CHED-NCR BSEMC Eval Tool%' OR body LIKE '[Not Complied] Obs:%') ORDER BY comment_id ASC LIMIT 1");
         $insCmt = $this->pdo->prepare("INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, 'Review Insight', ?)");
         $actorId = (int) ($this->pdo->query('SELECT officer_id FROM officers WHERE is_active = 1 ORDER BY officer_id ASC LIMIT 1')->fetchColumn() ?: 1);
+        $refreshCommentsFor = ['BSEMC-DOC-001', 'BSEMC-DOC-002', 'BSEMC-DOC-006', 'BSEMC-DOC-014'];
 
         $updated = 0;
         foreach ($findingsByCode as $code => $summary) {
@@ -606,8 +610,11 @@ final class V4MigrationService
             $updated++;
             if (str_starts_with($summary, '[Not Complied]')) {
                 $chkCmt->execute([$did]);
-                if ((int) $chkCmt->fetchColumn() === 0) {
+                $cnt = (int) $chkCmt->fetchColumn();
+                if ($cnt === 0) {
                     $insCmt->execute([$did, $actorId, $summary]);
+                } elseif (in_array($code, $refreshCommentsFor, true)) {
+                    $updCmt->execute([$summary, $did]);
                 }
             }
         }
