@@ -617,20 +617,55 @@ document.addEventListener('submit', async (e) => {
 });
 
 // Auto-apply GET filter forms when dropdowns change or search clears/debounces
-document.addEventListener('change', (e) => {
-  const cov = e.target.closest('[data-toggle-cover]');
-  if (cov) {
-    const sheet = document.getElementById('pchk-sheet');
-    if (sheet) {
-      sheet.classList.toggle('is-cover-hidden', !cov.checked);
+(function initPrintPreviewControls() {
+  const sheet = document.querySelector('.ched-print-sheet');
+  if (!sheet) return;
+  const paperSel = document.querySelector('[data-print-paper]');
+  const orientSel = document.querySelector('[data-print-orientation]');
+  const badge = document.querySelector('[data-print-layout-badge]');
+
+  const applyPageLayout = () => {
+    const paper = paperSel ? paperSel.value : (sheet.getAttribute('data-default-paper') || 'short');
+    const orient = orientSel ? orientSel.value : (sheet.getAttribute('data-default-orientation') || 'landscape');
+    sheet.classList.toggle('is-paper-short', paper === 'short');
+    sheet.classList.toggle('is-paper-folio', paper === 'folio');
+    sheet.classList.toggle('is-orient-portrait', orient === 'portrait');
+    sheet.classList.toggle('is-orient-landscape', orient === 'landscape');
+
+    const isFolio = paper === 'folio';
+    const isPort = orient === 'portrait';
+    const pageSize = isPort ? (isFolio ? '8.5in 13in' : '8.5in 11in') : (isFolio ? '13in 8.5in' : '11in 8.5in');
+    let styleEl = document.getElementById('dynamic-print-page-style');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'dynamic-print-page-style';
+      document.head.appendChild(styleEl);
     }
-    return;
-  }
-  const desc = e.target.closest('[data-toggle-desc]');
-  if (desc) {
-    const sheet = document.getElementById('pchk-sheet');
+    styleEl.textContent = `@page { size: ${pageSize}; margin: 10mm; }`;
+    if (badge) {
+      badge.textContent = `${isFolio ? 'Folio (8.5" x 13")' : 'Short (8.5" x 11")'} \u2022 ${isPort ? 'Portrait' : 'Landscape'}`;
+    }
+  };
+
+  applyPageLayout();
+  paperSel?.addEventListener('change', applyPageLayout);
+  orientSel?.addEventListener('change', applyPageLayout);
+
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('.print-customize-menu[open]').forEach((menu) => {
+      if (!menu.contains(e.target)) menu.removeAttribute('open');
+    });
+  });
+})();
+
+document.addEventListener('change', (e) => {
+  const toggle = e.target.closest('[data-print-toggle], [data-toggle-cover], [data-toggle-desc]');
+  if (toggle) {
+    const sheet = document.querySelector('.ched-print-sheet');
     if (sheet) {
-      sheet.classList.toggle('is-desc-hidden', !desc.checked);
+      const key = toggle.getAttribute('data-print-toggle')
+        || (toggle.hasAttribute('data-toggle-cover') ? 'cover' : 'desc');
+      sheet.classList.toggle(`is-${key}-hidden`, !toggle.checked);
     }
     return;
   }
