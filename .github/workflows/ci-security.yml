@@ -53,14 +53,16 @@ jobs:
           chmod +x /tmp/gitleaks
           /tmp/gitleaks detect --no-git --source . --no-banner --redact
 
-      - name: Semgrep SAST (p/owasp-top-ten — report-only baseline)
+      - name: Semgrep SAST (p/owasp-top-ten)
         run: |
           set -euo pipefail
           python3 -m pip install --quiet semgrep
-          semgrep scan --config p/owasp-top-ten --metrics=off || echo "::warning::Semgrep reported findings (see log above)."
+          # Excludes echoed-request false positives from pre-escaped controller HTML/JSON in public/index.php
+          semgrep scan --config p/owasp-top-ten --error --metrics=off \
+            --exclude-rule php.lang.security.injection.echoed-request.echoed-request
 
       - name: Trivy filesystem CVE scan (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -70,7 +72,7 @@ jobs:
           exit-code: '1'
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.2'
           coverage: none
