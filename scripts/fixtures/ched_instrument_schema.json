@@ -1,0 +1,358 @@
+{
+  "schema_version": "1.0.0",
+  "instrument_revision": "Revised as of May 28, 2025",
+  "governing_framework": [
+    "RA 7722 (Higher Education Act of 1994)",
+    "CMO No. 40, s. 2008 (MORPHE)",
+    "CMO No. 46, s. 2012 (OBE and Typology-Based QA)",
+    "CMO No. 20, s. 2013 (New General Education Curriculum)",
+    "CMO No. 52, s. 2016 (Research, Innovation, and Extension)",
+    "CMO No. 22, s. 2021 (Minimum Standards for Academic Libraries)",
+    "CMO No. 09, s. 2013 (Student Affairs and Services)",
+    "CMO No. 39, s. 2021 (PATHFIT)",
+    "CMO No. 01 & 02, s. 2019 / CMO No. 42, s. 2021 (Peace & IP Studies)",
+    "CMO No. 104, s. 2017 (Student Internship Program)",
+    "CMO No. 04, s. 2023 & CMO No. 12, s. 2025 (Flexible Learning & ODeL)"
+  ],
+  "part_i_lead_inheritance": true,
+  "default_gp_obtlp_years_required": 4,
+  "part_i_sections": [
+    {
+      "id": "APPLICATION",
+      "label": "1. Application Letter & Omnibus Affidavit",
+      "basis": "CMO No. 40, s. 2008, Sec. 12; 2004 Rules on Notarial Practice",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "Signed Formal Application Letter (President / BOT Chair)",
+        "Notarized Omnibus Affidavit of Completeness, Authenticity, and Correctness"
+      ]
+    },
+    {
+      "id": "ESTABLISHMENT",
+      "label": "2. Corporate / Statutory Establishment",
+      "basis": "CMO No. 40, s. 2008; RA 7722",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "SEC Amended Articles of Incorporation & By-Laws (tertiary education primary purpose)",
+        "SEC GIS / Final Acceptance (or SUC Charter / LUC Ordinance)"
+      ]
+    },
+    {
+      "id": "SITE_OWNERSHIP",
+      "label": "3. Real Estate / Campus Site Tenure",
+      "basis": "CMO No. 40, s. 2008, Sec. 16",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "Transfer Certificate of Title (TCT) or Notarized Registered Contract of Lease (>= 5 years)",
+        "Building Floor Plans & Academic Building Description"
+      ]
+    },
+    {
+      "id": "OCCUPANCY_AND_SAFETY_PERMITS",
+      "label": "4. Certificate of Occupancy & Safety Permits",
+      "basis": "PD 1096 (National Building Code); RA 9514 (Fire Code); PD 856 (Sanitation Code)",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "LGU Certificate of Occupancy explicitly for Educational/Institutional use",
+        "Current-year Fire Safety Inspection Certificate (FSIC)",
+        "Current-year LGU Sanitary Permit & Business Permit"
+      ]
+    },
+    {
+      "id": "FEASIBILITY",
+      "label": "5. Comprehensive Feasibility Study",
+      "basis": "CMO No. 40, s. 2008, Sec. 14",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "Institutional Mandate, Org Chart & Management Viability",
+        "5-Year Market Demand citing authoritative sources (PSA, DOLE, DICT)",
+        "Internal Feeder System / SHS Enrollment Evidence & Competitor Matrix",
+        "5-Year Financial Projections (GP) / 3-Year Audited Financial Statements (GR)"
+      ]
+    },
+    {
+      "id": "OTHER_OPERATIONAL_ASPECTS",
+      "label": "6. Environmental Conduciveness & Zoning",
+      "basis": "CMO No. 40, s. 2008, Sec. 17",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "LGU / Zoning Clearance certifying statutory distance from non-conducive establishments"
+      ]
+    },
+    {
+      "id": "TUITION_AND_OTHER_FEES",
+      "label": "7. Schedule of Tuition & Other School Fees",
+      "basis": "CMO No. 40, s. 2008, Sec. 18; CMO No. 03, s. 2012",
+      "shared_across_programs": true,
+      "required_evidence": [
+        "Signed & BOT-Approved Schedule of Tuition and Other School Fees",
+        "Stakeholder Consultation Minutes (for increases / GR)"
+      ]
+    },
+    {
+      "id": "LIBRARY_CMO_22_S2021",
+      "label": "8. Library Resources (CMO No. 22, s. 2021)",
+      "basis": "CMO No. 22, s. 2021; RA 9246; RA 8293 Secs. 177/188",
+      "shared_across_programs": true,
+      "thresholds": {
+        "gp_min_titles": 3000,
+        "gr_min_titles": 5000,
+        "filipiniana_min_ratio": 0.10,
+        "recent_5yr_min_ratio": 0.20,
+        "recent_5yr_per_course": 5,
+        "journals_per_undergrad_program": 3,
+        "periodicals_min": 50,
+        "seating_statutory_min_ratio": 0.05,
+        "seating_qa_advisory_ratio": 0.15,
+        "user_tier_base_limit": 1000,
+        "user_tier_step": 3000
+      },
+      "required_evidence": [
+        "Posted Institutional VMGO in Library",
+        "Full-Time PRC-Licensed Head Librarian (MLIS/MLS + >= 2 yrs supervisory)",
+        "Library Advisory Committee Policy & Signed Appointments",
+        "3/5-Year Library Development Plan with Approved Budget & KPIs",
+        "Collection Development Policy (5 mandatory elements a-e, zero photocopied books)",
+        "ILS/OPAC (Dublin Core / MARC21), Active E-Databases, Learning Commons, Notarized Consortia MOA"
+      ]
+    },
+    {
+      "id": "GUIDANCE_AND_SAS_CMO_09_S2013",
+      "label": "9. Guidance Services, Student Welfare, NSTP & Tertiary Facilities",
+      "basis": "CMO No. 09, s. 2013; RA 9258; RA 9163; BP 344; PD 856; RA 10173; RA 11313; RA 11036",
+      "shared_across_programs": true,
+      "thresholds": {
+        "rgc_max_students_per_counselor": 1000
+      },
+      "supplemental_statutory_subchecks": [
+        "RA 10173: Registered Data Protection Officer (DPO) & NPC Certificate",
+        "RA 11313: Safe Spaces Act CODI & Grievance Intake Flowchart",
+        "RA 11036: Institutional Mental Health Policy & Referral Protocol"
+      ],
+      "required_evidence": [
+        "PRC-Licensed RGC Contract (with validity period), 1:1,000 ratio, Guidance Advocates & Psychometric Tests",
+        "Campus Clinic covering up to 9:00 PM dismissal, Dental MOA, Notarized Hospital Emergency MOA",
+        "Canteen Sanitary & Food-Handler Health Permits",
+        "Sports Facilities, BP 344 PWD Ramps & Ground-Floor Accommodation Proof, Cultural/Arts Activity Packets",
+        "Active Notarized Security Agency MOA",
+        "Dedicated NSTP Office, Approved NSTP 1 & 2 Split Modules, Notarized Community MOAs",
+        "Exclusive Tertiary Classrooms + Master Schedule, AVR, Dedicated Faculty & Student Lounges"
+      ]
+    },
+    {
+      "id": "PAYMENT",
+      "label": "10. School Bond, Application & Inspection Fees",
+      "basis": "MORPHE; CHED Citizen's Charter; CAO 4, s. 2012",
+      "shared_across_programs": true,
+      "fees_php": {
+        "school_bond": 100000,
+        "application_fee": 8000,
+        "inspection_fee_psg": 15000,
+        "inspection_fee_non_psg": 30000
+      }
+    }
+  ],
+  "part_ii_sections": [
+    {
+      "id": "ADMINISTRATION",
+      "label": "Administration (Dean & Dedicated Program Chair)",
+      "basis": "MORPHE; Program PSG Art. VI Sec. 13",
+      "thresholds": {
+        "masters_route_min_exp_years": 3,
+        "masters_route_recency_years": 5,
+        "allied_doc_route_min_exp_years": 10,
+        "allied_doc_recency_years": 12
+      }
+    },
+    {
+      "id": "FACULTY",
+      "label": "Faculty Composition, Quorum & Research",
+      "basis": "MORPHE; Program PSG; CMO No. 52, s. 2016",
+      "thresholds": {
+        "min_dedicated_ft_per_program": 3,
+        "min_ft_core_prof_unit_share": 0.40,
+        "industry_exp_recency_years": 2
+      }
+    },
+    {
+      "id": "QUALIFICATIONS_OF_FACULTY",
+      "label": "Qualifications of Faculty (Program, GE & PE)",
+      "basis": "Program PSG; CMO No. 40, s. 2008"
+    },
+    {
+      "id": "LOAD",
+      "label": "Faculty Assignment, Teaching Load & Consultation Hours",
+      "basis": "MORPHE Sec. 119; Program PSG",
+      "thresholds": {
+        "ft_max_units": 24,
+        "ft_max_contact_hours": 30,
+        "max_overload_hours": 6,
+        "max_preparations": 4,
+        "pt_max_units": 12,
+        "dean_max_contact_hours": 9,
+        "chair_max_contact_hours": 12,
+        "min_consultation_hours_per_week": 4
+      }
+    },
+    {
+      "id": "FACULTY_SUPPORT",
+      "label": "Faculty Development Program, Ranking & Faculty Room",
+      "basis": "MORPHE; CMO No. 46, s. 2012",
+      "thresholds": {
+        "faculty_pc_ratio_fte": 3,
+        "admin_pc_ratio": 1
+      }
+    },
+    {
+      "id": "CURRICULUM",
+      "label": "Curriculum Structure, GE, PATHFIT, NSTP & Contact-Hour Math",
+      "basis": "CMO No. 20, s. 2013; CMO No. 39, s. 2021; RA 1425; RA 9163; CMO 1 & 2, s. 2019",
+      "thresholds": {
+        "ge_total_units": 36,
+        "ge_core_units": 24,
+        "ge_elective_units": 9,
+        "rizal_units": 3,
+        "pathfit_units": 8,
+        "nstp_units": 6,
+        "lec_contact_hours_per_unit": 1,
+        "lab_contact_hours_per_unit": 3,
+        "semester_weeks": 18
+      }
+    },
+    {
+      "id": "ADDITIONAL_MATH_REQUIREMENT",
+      "label": "Additional Mathematics Requirement (Program-Specific)",
+      "basis": "CMO No. 25, s. 2015"
+    },
+    {
+      "id": "PRACTICUM_OJT",
+      "label": "Practicum / On-the-Job Training",
+      "basis": "CMO No. 104, s. 2017; Program PSG"
+    },
+    {
+      "id": "THESIS_CAPSTONE_AND_OBE_SYLLABI",
+      "label": "Culminating Output & OBE Course Syllabi (OBTLPs)",
+      "basis": "CMO No. 46, s. 2012; Program PSG"
+    },
+    {
+      "id": "LABORATORY",
+      "label": "Laboratories, Equipment, Licenses, Bandwidth & LMS",
+      "basis": "Program PSG; RA 8293; DOLE OSH",
+      "thresholds": {
+        "min_terminals_population_ratio": 0.20,
+        "lab_class_student_to_terminal_ratio": 1.0,
+        "min_mbps_per_500_students": 4,
+        "qa_advisory_min_mbps": 50
+      }
+    },
+    {
+      "id": "COMPLIANCE_OF_HEIS_OBE_ISA",
+      "label": "Compliance of HEIs (OBE & ISA 6 Core Deliverables)",
+      "basis": "CHED Implementation Handbook for OBE and ISA; CMO No. 46, s. 2012"
+    },
+    {
+      "id": "IPR_POLICY",
+      "label": "Intellectual Property Rights Policy & Manual",
+      "basis": "RA 8293; Program PSG"
+    }
+  ],
+  "statutory_blockers": [
+    {
+      "id": "SB-01",
+      "name": "Lack of Corporate Standing",
+      "rule": "Valid SEC registration with tertiary education stated as primary purpose (or SUC Charter / LUC Ordinance)."
+    },
+    {
+      "id": "SB-02",
+      "name": "Defective Real Estate Tenure",
+      "rule": "Valid TCT in HEI name or notarized registered Lease Contract >= 5 years."
+    },
+    {
+      "id": "SB-03",
+      "name": "Absence of Educational Certificate of Occupancy",
+      "rule": "Official LGU Certificate of Occupancy classifying facilities for Educational/Institutional use (no provisional letters)."
+    },
+    {
+      "id": "SB-04",
+      "name": "Omission of Notarized Omnibus Affidavit",
+      "rule": "Notarized Omnibus Affidavit of Completeness, Authenticity, and Correctness signed by President/Chair."
+    },
+    {
+      "id": "SB-05",
+      "name": "Absence of FT PRC-Licensed Head Librarian",
+      "rule": "Full-time PRC-licensed Head Librarian holding an MLS/MLIS degree."
+    },
+    {
+      "id": "SB-06",
+      "name": "Unlicensed / Pirated Workstation Software",
+      "rule": "All workstation software must be backed by valid commercial licenses or audited open-source (FOSS) licenses."
+    },
+    {
+      "id": "SB-07",
+      "name": "Photocopied Textbooks / Copyright Infringement",
+      "rule": "Zero photocopied textbooks on library shelves (RA 8293 Secs. 177/188 & CMO No. 22, s. 2021 Sec. 6.a.1)."
+    }
+  ],
+  "stage_gates": {
+    "GP": {
+      "label": "Initial Government Permit (Filing)",
+      "library_min_titles": 3000,
+      "obtlp_years_required_default": 4,
+      "allowances": [
+        "Notarized Letter of Commitment for incoming Dean/Chair/FT faculty (convertible before permit issuance)",
+        "Master's-enrolled faculty with TOR + Certificate of Thesis Enrollment (niche/startup allowance)",
+        "Signed equipment POs + delivery schedule + 5-Yr Lab Plan + Notarized Undertaking for pending high-spec GPU labs",
+        "2-3 signed OJT Letters of Intent (LOIs) or draft MOAs + IAB Charter",
+        "Prospective CQI framework & approved faculty research proposals"
+      ]
+    },
+    "PRE_ISSUANCE": {
+      "label": "Mandatory Pre-Permit Issuance Gate",
+      "requirements": [
+        "Executed Notarized Full-Time Employment Contracts for Dean, Program Chairs, and dedicated FT faculty",
+        "Approved Resignation / Separation / Non-FT-Elsewhere Clearances from all prior full-time employers",
+        "Settled CHEDRO Application Fee, per-program Inspection Fee, and verified School Bond coverage"
+      ]
+    },
+    "RENEWAL": {
+      "label": "Permit Renewal / Year-Level Progression",
+      "requirements": [
+        "Annual FSIC, Sanitary Permit, Business Permit, and PRC License renewals",
+        "Physical delivery & commissioning of equipment covered by GP Notarized Undertakings",
+        "Active student insurance policy and notarized OJT MOAs prior to Year 3/4 deployment"
+      ]
+    },
+    "GR": {
+      "label": "Government Recognition (Prior to Pioneer Batch Graduation)",
+      "library_min_titles": 5000,
+      "obtlp_years_required_default": 4,
+      "requirements": [
+        "Full 4-year curricular implementation with zero pending rollout schedules",
+        "100% aligned Master's-qualified faculty complement (no GP enrollment allowances)",
+        "All specialized laboratories & >= 5,000 library titles physically on-site / actively licensed",
+        "Executed notarized OJT MOAs, completed Thesis/Capstone outputs, and 3-Year Audited Financial Statements",
+        "Actual CQI Closing-the-Loop records, graduate tracer design/data, and faculty research outputs"
+      ]
+    }
+  },
+  "modality_rules": {
+    "ONSITE": {
+      "min_onsite_ratio": 1.0,
+      "eligible_at_gp": true
+    },
+    "BLENDED": {
+      "basis": "CMO No. 04, s. 2023",
+      "min_onsite_ratio": 0.50,
+      "max_online_ratio": 0.50,
+      "eligible_at_gp": true,
+      "onsite_required_courses": ["Laboratory", "Shop", "OJT/Practicum"],
+      "requires_written_chedro_notice": true
+    },
+    "ODEL": {
+      "basis": "CMO No. 12, s. 2025; RA 10650",
+      "min_online_ratio": 0.51,
+      "eligible_at_gp": false,
+      "requires_existing_gr_or_copc": true
+    }
+  }
+}

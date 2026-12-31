@@ -1,0 +1,73 @@
+{
+  "institution_code": "ACTS",
+  "institution_name": "ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL & COLLEGES, INC.",
+  "short_name": "ACTS Colleges",
+  "tagline": "Educating Minds, Upgrading Skills, Building Character Lives for the Glory of God.",
+  "qa_alignment_footer": "Aligned with CHED MORPHE (CMO No. 40, s. 2008) & Institutional Quality Assurance (CMO No. 46, s. 2012)",
+  "campuses": {
+    "main": "503 Eagle St., Block 5, G2 Village, Brgy. Pinagsama, Taguig City, Metro Manila",
+    "annex": "Chico St., North Signal Village, Taguig City"
+  },
+  "contact": {
+    "website": "www.actscolleges.edu.ph",
+    "email": "info@actscolleges.edu.ph",
+    "tel": "+63 (02) 8800-8430 / +63 981-379-2036"
+  },
+  "templates": {
+    "letterhead_code": "ACTS-QA-FM-002",
+    "controlled_doc_code": "ACTS-QA-FM-001",
+    "master_lists": {
+      "internal_docs": "ACTS-QA-LST-001",
+      "external_issuances": "ACTS-QA-LST-002",
+      "retention_schedule": "ACTS-QA-LST-003"
+    },
+    "creator_metadata": "ACTS Colleges - Office of IQAA"
+  },
+  "institutes": {
+    "IICT": {
+      "co_chair": "YAMSON, ROCLYN",
+      "secretariat": "TIGNO, JOSHUA",
+      "programs": ["BSCS", "BSIS", "BSEMC"]
+    },
+    "IMPS": {
+      "co_chair": "VALERA, IGNA ANA",
+      "secretariat": "BUENAVENTURA, CAREN MAE",
+      "programs": ["BSTM", "BSNEd", "BSOA", "BPA"]
+    }
+  },
+  "committee": {
+    "chairperson": "MALIGAYA, DENNIS",
+    "independent_counter_signer": "ASPECTO, ABEGALE",
+    "president": "GAGTAN, JOVENCIO",
+    "svp": "GAGTAN, MARK JOSEPH",
+    "vp_sas": "ASPECTO, ABEGALE",
+    "vp_admin_hr": "ASPECTO, RANDOLPH",
+    "vp_finance": "GAGTAN, ESTELITA",
+    "mis_head": "YAMSON, ROCLYN",
+    "hr_head": "VALENZUELA, JAYVIE",
+    "registrar": "CAINDOY, VANESSA",
+    "nstp_coordinator": "CAINDOY, VANESSA",
+    "head_librarian": "LUSTRE, LETTY JOY",
+    "guidance_counselor": "BASILLIA, MARITES",
+    "osas_coordinator": "AMERGO, ROVIELYN"
+  },
+  "program_chairs": {
+    "BSCS": "CARANDANG, PEARL",
+    "BSIS": "SUAREZ, ANGELO",
+    "BSEMC": "TIGNO, JOSHUA",
+    "BSTM": "BUENAVENTURA, CAREN MAE",
+    "BSNEd": "VALERA, IGNA ANA",
+    "BSOA": "AMERGO, ROVIELYN",
+    "BPA": "VIERNES, GRACE"
+  },
+  "dual_hat_rules": {
+    "secretariat_swap": {
+      "TIGNO, JOSHUA": "BUENAVENTURA, CAREN MAE",
+      "BUENAVENTURA, CAREN MAE": "TIGNO, JOSHUA"
+    },
+    "co_chair_swap": {
+      "YAMSON, ROCLYN": "VALERA, IGNA ANA",
+      "VALERA, IGNA ANA": "YAMSON, ROCLYN"
+    }
+  }
+}

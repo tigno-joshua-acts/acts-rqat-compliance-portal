@@ -8,7 +8,7 @@ use App\Config\Database;
 use App\Config\Migrator;
 use App\Domain\V4MigrationService;
 
-if (PHP_SAPI === 'cli' && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
+if ((PHP_SAPI === 'cli' || (PHP_SAPI === 'cgi-fcgi' && empty($_SERVER['REQUEST_METHOD']))) && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)) {
     $pdo = Database::pdo();
     $applied = Migrator::migrate($pdo, dirname(__DIR__) . '/sql/migrations');
     $stats = (new V4MigrationService($pdo))->backfill();

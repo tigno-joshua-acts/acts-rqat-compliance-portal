@@ -173,39 +173,55 @@ if (!class_exists(Seeder::class, false)) {
     }
 }
 
-if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath(__FILE__)) {
-    $env = 'dev';
-    foreach ($argv ?? [] as $arg) {
-        if (str_starts_with($arg, '--env=')) {
-            $env = substr($arg, 6);
+$isCliExec = (PHP_SAPI === 'cli' || (PHP_SAPI === 'cgi-fcgi' && empty($_SERVER['REQUEST_METHOD'])))
+    && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__);
+
+if ($isCliExec) {
+    try {
+        $env = 'dev';
+        foreach ($argv ?? [] as $arg) {
+            if (str_starts_with((string) $arg, '--env=')) {
+                $env = substr((string) $arg, 6);
+            }
         }
+        Env::load($env);
+        $pdo = Database::pdo($env);
+        $profilePath = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'acts_profile.json';
+        if (!is_file($profilePath)) {
+            $profilePath = 'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json';
+        }
+        $catalogPath = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'psg_catalog.json';
+        if (!is_file($catalogPath)) {
+            $catalogPath = 'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json';
+        }
+        $res = Seeder::seed(
+            $pdo,
+            $profilePath,
+            $catalogPath,
+            Env::get('BOOTSTRAP_ADMIN_LOGIN_ID', 'tigno.joshua.acts@gmail.com')
+        );
+        $existingRes = null;
+        $existingFixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'existing_rqat_seed.json';
+        if (is_file($existingFixture) && $pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() !== false) {
+            $existingRes = ExistingFindingsSeeder::seedFromJson($pdo, $existingFixture);
+        }
+        $v3Res = null;
+        $v3Fixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'v3_deliverables_seed.json.gz';
+        if (is_file($v3Fixture) && $pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {
+            $v3Res = \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, $v3Fixture);
+        }
+        echo json_encode([
+            'env' => $env,
+            'institutes' => $res['institutes'],
+            'officers' => $res['officers'],
+            'pic_mappings' => $res['pic_mappings'],
+            'existing_findings' => $existingRes,
+            'v3_deliverables' => $v3Res,
+            'bootstrap_login_id' => $res['bootstrap_login_id'],
+            'bootstrap_activate_url' => $res['bootstrap_token'] !== null ? '/activate?token=' . $res['bootstrap_token'] : null,
+        ], JSON_PRETTY_PRINT) . "\n";
+    } catch (\Throwable $e) {
+        echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_PRETTY_PRINT) . "\n";
+        exit(1);
     }
-    Env::load($env);
-    $pdo = Database::pdo($env);
-    $res = Seeder::seed(
-        $pdo,
-        'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json',
-        'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
-        Env::get('BOOTSTRAP_ADMIN_LOGIN_ID', 'tigno.joshua.acts@gmail.com')
-    );
-    $existingRes = null;
-    $existingFixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'existing_rqat_seed.json';
-    if (is_file($existingFixture) && $pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() !== false) {
-        $existingRes = ExistingFindingsSeeder::seedFromJson($pdo, $existingFixture);
-    }
-    $v3Res = null;
-    $v3Fixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'v3_deliverables_seed.json.gz';
-    if (is_file($v3Fixture) && $pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {
-        $v3Res = \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, $v3Fixture);
-    }
-    echo json_encode([
-        'env' => $env,
-        'institutes' => $res['institutes'],
-        'officers' => $res['officers'],
-        'pic_mappings' => $res['pic_mappings'],
-        'existing_findings' => $existingRes,
-        'v3_deliverables' => $v3Res,
-        'bootstrap_login_id' => $res['bootstrap_login_id'],
-        'bootstrap_activate_url' => $res['bootstrap_token'] !== null ? '/activate?token=' . $res['bootstrap_token'] : null,
-    ], JSON_PRETTY_PRINT) . "\n";
 }

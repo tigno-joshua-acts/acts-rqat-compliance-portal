@@ -1,0 +1,141 @@
+{
+  "catalog_version": "1.0.0",
+  "extensible": true,
+  "programs": {
+    "BSCS": {
+      "title": "Bachelor of Science in Computer Science",
+      "cmo": "CMO No. 25, s. 2015",
+      "institute": "IICT",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "additional_math_units": 3,
+      "min_prof_elective_units": 9,
+      "elective_rule": "Algorithmically and theoretically grounded (not purely software-tool tutorials)",
+      "min_cs_degree_prof_teaching_share": 0.60,
+      "min_ft_mscs_faculty_share": 0.30,
+      "ojt_min_hours": 162,
+      "ojt_min_units": 3,
+      "ojt_prereq_curriculum_ratio": 0.70,
+      "culminating_output": "CS Thesis 1 & 2 (6 units) with expert defense panel",
+      "lab_requirements": [
+        "Programming & Software Development Lab (1:1 class ratio, >= 1/5 computing population)",
+        "Networking & Systems Lab (routers, switches, server, virtualization)"
+      ]
+    },
+    "BSIS": {
+      "title": "Bachelor of Science in Information Systems",
+      "cmo": "CMO No. 25, s. 2015",
+      "institute": "IICT",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "additional_math_units": 0,
+      "min_prof_elective_units": 12,
+      "elective_rule": "Enterprise IS solutions (ERP, business analytics, e-commerce, fintech, IT audit)",
+      "required_domain_courses": [
+        "Fundamentals of Information Systems",
+        "Professional Issues in Information Systems",
+        "IT Infrastructure and Network Technologies",
+        "Organization and Management Concepts",
+        "Financial Management",
+        "Evaluation of Business Performance",
+        "IS Project Management"
+      ],
+      "ojt_min_hours": 486,
+      "ojt_min_units": 6,
+      "ojt_prereq_curriculum_ratio": 0.70,
+      "culminating_output": "IS Capstone Project 1 & 2 (6 units) solving enterprise operational problems",
+      "lab_requirements": [
+        "Programming, Database & IS Lab (1:1 class ratio, DBMS, ERP/CRM/analytics tools)",
+        "Networking & Security Lab"
+      ]
+    },
+    "BSEMC": {
+      "title": "Bachelor of Science in Entertainment and Multimedia Computing",
+      "cmo": "CMO No. 02, s. 2014",
+      "institute": "IICT",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "additional_math_units": 0,
+      "declared_tracks": [
+        "Digital Animation Technology",
+        "Game Development"
+      ],
+      "min_prof_elective_units": 9,
+      "required_core_emc_courses": [
+        "Freehand and Digital Drawing",
+        "Principles of 3D Animation",
+        "Scriptwriting and Storyboard Design",
+        "Principles of Animation",
+        "Design Production Process"
+      ],
+      "ojt_min_hours": 460,
+      "ojt_min_units": 9,
+      "ojt_prereq_curriculum_ratio": 0.80,
+      "culminating_output": "EMC Capstone Project (6 units; 80% prof + 100% major prereq) + Creative Portfolio",
+      "faculty_specialization_rule": "EMC degree or verified Game Dev/Animation/Graphics portfolio & industry certs (<= 2 yrs)",
+      "lab_requirements": [
+        "Dedicated Multimedia, Animation & Game Dev Lab (Core i7/Ryzen 7, 32GB RAM, 1TB SSD, >= 8GB VRAM GPU, drawing tablets, Unity/Unreal/Blender)"
+      ]
+    },
+    "BSTM": {
+      "title": "Bachelor of Science in Tourism Management",
+      "cmo": "CMO No. 62, s. 2017",
+      "institute": "IMPS",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "ojt_min_hours": 600,
+      "ojt_min_units": 6,
+      "culminating_output": "Tourism Research / Feasibility & Practicum in DOT-accredited enterprises",
+      "lab_requirements": [
+        "Travel Agency & Ticketing Simulation Room with operational GDS terminals (Amadeus/Sabre)"
+      ]
+    },
+    "BSNEd": {
+      "title": "Bachelor of Special Needs Education",
+      "cmo": "CMO No. 77, s. 2017",
+      "institute": "IMPS",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "prc_licensure_required": true,
+      "ojt_min_hours": 360,
+      "ojt_min_units": 6,
+      "culminating_output": "SPED Action Research & Inclusive Classroom Practicum (DepEd-recognized MOAs)",
+      "lab_requirements": [
+        "SPED Demonstration & Observation Room (one-way mirror, sensory integration & adaptive devices)"
+      ]
+    },
+    "BSOA": {
+      "title": "Bachelor of Science in Office Administration",
+      "cmo": "CMO No. 19, s. 2017",
+      "institute": "IMPS",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "ojt_min_hours": 600,
+      "ojt_min_units": 6,
+      "culminating_output": "Office Administration Practicum (600 hrs) & Business Research",
+      "lab_requirements": [
+        "Office Simulation Laboratory (executive desks, PABX, transcription/stenography, enterprise suites)"
+      ]
+    },
+    "BPA": {
+      "title": "Bachelor of Public Administration",
+      "cmo": "CMO No. 06, s. 2010",
+      "institute": "IMPS",
+      "ge_units": 36,
+      "pe_units": 8,
+      "nstp_units": 6,
+      "ojt_min_hours": 300,
+      "ojt_min_units": 6,
+      "culminating_output": "Public Policy Thesis / Case Study & LGU/NGA/CSO Practicum (300-600 hrs)",
+      "lab_requirements": [
+        "Administrative Case Room / Multi-Purpose Policy Room (projection, conference seating, public data terminals)"
+      ]
+    }
+  }
+}
