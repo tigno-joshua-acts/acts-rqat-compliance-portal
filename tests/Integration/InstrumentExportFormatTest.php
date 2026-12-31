@@ -101,10 +101,32 @@ return [
         TestAssert::assertTrue(!str_contains($html, 'Export .pdf'), 'Print toolbar must not include Export .pdf');
         TestAssert::assertTrue(!str_contains($html, 'ched-doc-desc'), 'Evaluation Tool print preview must not include requirement descriptions');
         TestAssert::assertContains('Additional Mathematics Requirement', $html);
+        TestAssert::assertContains('DR. ARLENE R. CABALLERO', $html);
+        TestAssert::assertContains('DR. REJAN L. TADEO', $html);
+        TestAssert::assertTrue(!str_contains($html, 'MR. EDWARD D. BUSTILLOS'), 'BSCS signatories must not include MR. EDWARD D. BUSTILLOS');
+        TestAssert::assertContains('Date: Dec. 10, 2026', $html);
+        TestAssert::assertContains('data-print-paper', $html);
+        TestAssert::assertContains('data-print-orientation', $html);
+        TestAssert::assertContains('8.5&quot; x 11&quot;', $html);
+        TestAssert::assertContains('8.5&quot; x 13&quot;', $html);
+        TestAssert::assertContains('data-print-toggle="links"', $html);
+        TestAssert::assertContains('data-print-toggle="status-tags"', $html);
+        TestAssert::assertContains('data-print-toggle="basis"', $html);
+        TestAssert::assertContains('data-print-toggle="remarks"', $html);
+        TestAssert::assertContains('data-print-toggle="sigs"', $html);
+        TestAssert::assertContains('ched-remarks-col', $html);
 
         $emcHtml = $ctrl->renderPrintInstrument($session, 'BSEMC');
         TestAssert::assertContains('CMO 02, S. 2014', $emcHtml);
+        TestAssert::assertContains('MR. EDWARD D. BUSTILLOS', $emcHtml);
+        TestAssert::assertContains('DR. REJAN L. TADEO', $emcHtml);
+        TestAssert::assertTrue(!str_contains($emcHtml, 'DR. ARLENE R. CABALLERO'), 'BSEMC signatories must not include DR. ARLENE R. CABALLERO');
         TestAssert::assertTrue(!str_contains($emcHtml, 'Additional Mathematics Requirement'), 'BSEMC print preview must omit BSCS-only Additional Mathematics Requirement');
+
+        $isHtml = $ctrl->renderPrintInstrument($session, 'BSIS');
+        TestAssert::assertContains('DR. ARLENE R. CABALLERO', $isHtml);
+        TestAssert::assertContains('MR. EDWARD D. BUSTILLOS', $isHtml);
+        TestAssert::assertTrue(!str_contains($isHtml, 'DR. REJAN L. TADEO'), 'BSIS signatories must not include DR. REJAN L. TADEO');
     },
 
     'InstrumentExportFormatTest::testPrintTrackerRendersPersonalComplianceDirectiveAndChecklist' => static function (): void {
@@ -134,6 +156,13 @@ return [
         TestAssert::assertContains('data-toggle-desc', $html);
         TestAssert::assertContains('pchk-req-desc', $html);
         TestAssert::assertContains('ched-drive-link', $html);
+        TestAssert::assertContains('data-print-paper', $html);
+        TestAssert::assertContains('data-print-orientation', $html);
+        TestAssert::assertContains('data-print-toggle="links"', $html);
+        TestAssert::assertContains('data-print-toggle="remarks"', $html);
+        TestAssert::assertContains('data-print-toggle="signoff"', $html);
+        TestAssert::assertContains('pchk-remarks-col', $html);
+        TestAssert::assertContains('pchk-signoff-section', $html);
         TestAssert::assertTrue(!str_contains($html, '&amp;bull;') && !str_contains($html, '&amp;mdash;'), 'Personal checklist must not double-escape HTML entities');
         TestAssert::assertTrue(!str_contains($html, 'ISO '), 'Personal checklist must remain zero-ISO compliant');
     },

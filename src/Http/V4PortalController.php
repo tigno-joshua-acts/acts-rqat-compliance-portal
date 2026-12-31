@@ -871,6 +871,14 @@ final class V4PortalController
             $progBtns .= '<a class="' . $cls . '" href="/instrument/print?program=' . $p . '">' . $p . '</a>';
         }
 
+        $layoutControls = $this->renderPrintLayoutControls('folio', 'landscape', [
+            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
+            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Tags', 'checked' => true],
+            ['attr' => 'data-print-toggle="basis"', 'label' => 'Show CMO / Legal Basis', 'checked' => true],
+            ['attr' => 'data-print-toggle="remarks"', 'label' => 'Show Findings &amp; Remarks', 'checked' => true],
+            ['attr' => 'data-print-toggle="sigs"', 'label' => 'Show Signatories', 'checked' => true],
+        ]);
+
         $toolbar = '<div class="print-toolbar">'
             . '<div class="print-toolbar-left">'
             . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="/evaluation-tool?program=' . $prog . '">&larr; Back to Evaluation Tool</a>'
@@ -878,7 +886,8 @@ final class V4PortalController
             . '<div class="print-prog-switch">' . $progBtns . '</div>'
             . '</div>'
             . '<div class="print-toolbar-right">'
-            . '<span class="print-hint-pill">Landscape &bull; Ctrl+P</span>'
+            . $layoutControls
+            . '<span class="print-hint-pill" data-print-layout-badge>Folio (8.5&quot; x 13&quot;) &bull; Landscape</span>'
             . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
             . '</div></div>';
 
@@ -973,7 +982,7 @@ final class V4PortalController
                     . '<td>' . $docsHtml . '</td>'
                     . '<td>' . $obsHtml . '</td>'
                     . '<td class="ched-status-col">' . $stLbl . '</td>'
-                    . '<td>' . $recHtml . '</td>'
+                    . '<td class="ched-remarks-col">' . $recHtml . '</td>'
                     . '</tr>';
             } else {
                 $part2Rows .= '<tr>'
@@ -983,7 +992,7 @@ final class V4PortalController
                     . '<td>' . $obsHtml . '</td>'
                     . '<td class="ched-check-col">' . ($secState === 'COMPLIED' ? '&#10004;' : '') . '</td>'
                     . '<td class="ched-check-col">' . ($secState === 'NOT_COMPLIED' ? '&#10004;' : '') . '</td>'
-                    . '<td>' . $recHtml . '</td>'
+                    . '<td class="ched-remarks-col">' . $recHtml . '</td>'
                     . '</tr>';
             }
         }
@@ -1003,7 +1012,7 @@ final class V4PortalController
         $sheet = '<div class="ched-print-wrap">'
             . $toolbar
             . '<div class="print-stage">'
-            . '<div class="ched-print-sheet">'
+            . '<div class="ched-print-sheet is-paper-folio is-orient-landscape" id="ched-instrument-sheet" data-default-paper="folio" data-default-orientation="landscape">'
             . '<div class="ched-revised-line">Revised as of May 28, 2025</div>'
             . '<div class="ched-letterhead">'
             . '<img src="/assets/ched-logo.jpg" alt="CHED Seal" class="ched-seal-img">'
@@ -1031,25 +1040,26 @@ final class V4PortalController
             . '<table class="ched-eval-table"><thead><tr>'
             . '<th>AREAS</th><th>MINIMUM REQUIREMENTS</th>'
             . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
-            . '<th>OBSERVATIONS</th><th>COMPLIED OR<br>NOT COMPLIED</th><th>REMARKS / RECOMMENDATIONS / SUGGESTIONS</th>'
+            . '<th>OBSERVATIONS</th><th>COMPLIED OR<br>NOT COMPLIED</th><th class="ched-remarks-col">REMARKS / RECOMMENDATIONS / SUGGESTIONS</th>'
             . '</tr></thead><tbody>' . $part1Rows . '</tbody></table>'
             . '<div class="ched-part-bar mt-md">' . $part2Header . '</div>'
             . '<table class="ched-eval-table"><thead><tr>'
             . '<th>AREAS OF EVALUATION</th><th>MINIMUM STANDARDS</th>'
             . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
-            . '<th>ANALYSIS OF ACTUAL SITUATION/OBSERVATION</th><th>COMPLIED</th><th>NOT COMPLIED</th><th>RECOMMENDATION / REMARKS</th>'
-            . '</tr></thead><tbody>' . $part2Rows . '</tbody></table>'
-            . '<div class="ched-rec-block"><strong>RECOMMENDATION:</strong> ' . LayoutView::e($recSentence) . '</div>'
+            . '<th>ANALYSIS OF ACTUAL SITUATION/OBSERVATION</th><th>COMPLIED</th><th>NOT COMPLIED</th><th class="ched-remarks-col">RECOMMENDATION / REMARKS</th>'
+            . '</tr></thead><tbody>' . $part2Rows . '</tbody></table>';
+        $evaluators = \App\Domain\InstrumentXlsxExporter::programEvaluators($prog);
+        $sheet .= '<div class="ched-rec-block"><strong>RECOMMENDATION:</strong> ' . LayoutView::e($recSentence) . '</div>'
             . '<div class="ched-sig-section"><div class="ched-sig-heading">Evaluated by:</div>'
             . '<div class="ched-sig-grid">'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">MR. EDWARD D. BUSTILLOS</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">DR. REJAN L. TADEO</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
+            . '<div class="ched-sig-box"><div class="ched-sig-line">' . LayoutView::e($evaluators[0]) . '</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
+            . '<div class="ched-sig-box"><div class="ched-sig-line">' . LayoutView::e($evaluators[1]) . '</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
             . '<div class="ched-sig-box"><div class="ched-sig-line">&nbsp;</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
             . '<div class="ched-sig-box"><div class="ched-sig-line">MARIDEL T. NEGRADAS</div><div class="ched-sig-role">CHED NCR Education Supervisor II<br>Program In-charge</div></div>'
             . '</div>'
             . '<div class="ched-sig-heading mt-md">Conforme:</div>'
             . '<div class="ched-sig-grid">'
-            . '<div class="ched-sig-box is-left"><div class="ched-sig-name-plain">MR. ROCLYN B. YAMSON</div><div class="ched-sig-role-left">Dean, Institute of Information and Communications Technology<br>Asian Christian Technological School and Colleges</div></div>'
+            . '<div class="ched-sig-box is-left"><div class="ched-sig-name-plain">MR. ROCLYN B. YAMSON</div><div class="ched-sig-role-left">Dean, Institute of Information and Communications Technology<br>Asian Christian Technological School and Colleges<br><strong>Date: Dec. 10, 2026</strong></div></div>'
             . '<div class="ched-sig-box is-left"><div class="ched-sig-name-plain">PASTOR JAYVIE G. VALENZUELA</div><div class="ched-sig-role-left">HR Department Head<br>Asian Christian Technological School and Colleges</div></div>'
             . '</div></div>'
             . '</div></div></div>';
@@ -1106,6 +1116,14 @@ final class V4PortalController
             $officerFilterHtml .= '<input type="hidden" name="officer_id" value="' . LayoutView::e((string) $data['active_officer_filter']) . '">';
         }
 
+        $trackerControls = $this->renderPrintLayoutControls('short', 'landscape', [
+            ['attr' => 'data-toggle-cover data-print-toggle="cover"', 'label' => 'Include Cover Directive', 'checked' => true],
+            ['attr' => 'data-toggle-desc data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
+            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
+            ['attr' => 'data-print-toggle="remarks"', 'label' => 'Show QA Remarks', 'checked' => true],
+            ['attr' => 'data-print-toggle="signoff"', 'label' => 'Show Verification &amp; Rev. History', 'checked' => true],
+        ]);
+
         $toolbar = '<div class="print-toolbar">'
             . '<div class="print-toolbar-left">'
             . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e($backHref) . '">&larr; Back to Tracker</a>'
@@ -1124,8 +1142,7 @@ final class V4PortalController
             . '</form>'
             . '</div>'
             . '<div class="print-toolbar-right">'
-            . '<label class="print-cover-toggle"><input type="checkbox" checked data-toggle-cover> Include Cover Directive</label>'
-            . '<label class="print-cover-toggle"><input type="checkbox" checked data-toggle-desc> Show Descriptions</label>'
+            . $trackerControls
             . '<span class="print-hint-pill">' . $total . ' items &bull; ' . $pct . '%</span>'
             . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
             . '</div></div>';
@@ -1219,7 +1236,7 @@ final class V4PortalController
                         . '</td>'
                         . '<td class="pchk-date-col">' . LayoutView::e($dueDate) . '</td>'
                         . '<td class="pchk-status-col">' . $stageHtml . '<div class="pchk-proof-wrap">' . $proofHtml . '</div></td>'
-                        . '<td>' . ($qaRemarks !== '' ? '<div class="pchk-sub">' . LayoutView::e($qaRemarks) . '</div>' : '<span class="pchk-sub">&mdash;</span>') . '</td>'
+                        . '<td class="pchk-remarks-col">' . ($qaRemarks !== '' ? '<div class="pchk-sub">' . LayoutView::e($qaRemarks) . '</div>' : '<span class="pchk-sub">&mdash;</span>') . '</td>'
                         . '</tr>';
                 }
             }
@@ -1235,7 +1252,7 @@ final class V4PortalController
         $html = '<div class="ched-print-wrap">'
             . $toolbar
             . '<div class="print-stage">'
-            . '<div class="ched-print-sheet pchk-sheet" id="pchk-sheet">'
+            . '<div class="ched-print-sheet pchk-sheet is-paper-short is-orient-landscape" id="pchk-sheet" data-default-paper="short" data-default-orientation="landscape">'
             // Page 1: Cover Directive
             . '<div class="pchk-cover-page">'
             . '<div class="print-page-badge">Page 1 &mdash; Official Compliance Directive</div>'
@@ -1303,9 +1320,10 @@ final class V4PortalController
 
             . '<div class="pchk-sec-heading">2. Granular Per-Requirement, Per-Task Remediation Checklist (' . LayoutView::e($refCode) . ')</div>'
             . '<table class="ched-eval-table pchk-table"><thead><tr>'
-            . '<th>Code &amp; Type</th><th>Criterion &amp; RQAT Finding Ref.</th><th>Specific Document / Artifact Required</th><th>Program / PIC &amp; Co-Owner</th><th>Target Date</th><th>Status &amp; Progress Traceability</th><th>QA Remarks</th>'
+            . '<th>Code &amp; Type</th><th>Criterion &amp; RQAT Finding Ref.</th><th>Specific Document / Artifact Required</th><th>Program / PIC &amp; Co-Owner</th><th>Target Date</th><th>Status &amp; Progress Traceability</th><th class="pchk-remarks-col">QA Remarks</th>'
             . '</tr></thead><tbody>' . $checklistRowsHtml . '</tbody></table>'
 
+            . '<div class="pchk-signoff-section">'
             . '<div class="pchk-sec-heading">3. Role-Based Verification &amp; Authorization</div>'
             . '<table class="ched-eval-table pchk-auth-table"><thead><tr>'
             . '<th>Action</th><th>Accountable Institutional Role</th><th>Signature</th><th>Date Signed</th>'
@@ -1321,11 +1339,42 @@ final class V4PortalController
             . '</tr></thead><tbody><tr>'
             . '<td>Rev. 00</td><td>' . LayoutView::e($todayIso) . '</td><td>All</td><td>Generated Per-Person RQAT Compliance Checklist (' . LayoutView::e($refCode) . ').</td><td>CHED-NCR RQAT Ref. 2026-11-16684</td><td>RQAT Compliance Steering Committee</td>'
             . '</tr></tbody></table>'
+            . '</div>'
             . '<div class="pchk-footer-bar"><span>CONTROLLED FORM (ACTS-RQAT-FM-001, Rev. 00) | Retention: Permanent (GP/GR Compliance File)</span><span>CHED MORPHE (CMO No. 40, s. 2008) &amp; CMO No. 46, s. 2012 (IQAA) Aligned</span></div>'
             . '</div>'
             . '</div></div></div>';
 
         return LayoutView::render('Print / Preview Personal Checklist — ' . $picName, $html, $session);
+    }
+
+    /**
+     * Shared Paper Size (Short/Folio), Orientation (Portrait/Landscape), and Detail Visibility controls.
+     *
+     * @param array<int, array{attr: string, label: string, checked: bool}> $toggles
+     */
+    private function renderPrintLayoutControls(string $defaultPaper, string $defaultOrientation, array $toggles): string
+    {
+        $paperOpts = $this->optList([
+            'short' => 'Short (8.5" x 11")',
+            'folio' => 'Folio (8.5" x 13")',
+        ], $defaultPaper);
+        $orientOpts = $this->optList([
+            'landscape' => 'Landscape',
+            'portrait' => 'Portrait',
+        ], $defaultOrientation);
+
+        $toggleItems = '';
+        foreach ($toggles as $t) {
+            $chk = !empty($t['checked']) ? ' checked' : '';
+            $toggleItems .= '<label class="print-cover-toggle"><input type="checkbox"' . $chk . ' ' . $t['attr'] . '> ' . $t['label'] . '</label>';
+        }
+
+        return '<label class="print-filter-lbl"><span>Paper</span><select data-print-paper aria-label="Paper Size">' . $paperOpts . '</select></label>'
+            . '<label class="print-filter-lbl"><span>Orientation</span><select data-print-orientation aria-label="Orientation">' . $orientOpts . '</select></label>'
+            . '<details class="print-customize-menu">'
+            . '<summary class="btn-acts btn-acts-outline btn-acts-sm">Customize Details</summary>'
+            . '<div class="print-customize-popover">' . $toggleItems . '</div>'
+            . '</details>';
     }
 
     /**

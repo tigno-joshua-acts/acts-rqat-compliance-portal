@@ -48,6 +48,20 @@ final class InstrumentXlsxExporter
         return self::OFFICIAL_AREA_LABELS[$key] ?? str_replace('_', ' ', $key);
     }
 
+    /**
+     * Program-specific RQAT Evaluation Team signatories verified from the official CHED-NCR Evaluation Tools.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function programEvaluators(string $programCode): array
+    {
+        return match (strtoupper(trim($programCode))) {
+            'BSCS' => ['DR. ARLENE R. CABALLERO', 'DR. REJAN L. TADEO'],
+            'BSIS' => ['DR. ARLENE R. CABALLERO', 'MR. EDWARD D. BUSTILLOS'],
+            default => ['MR. EDWARD D. BUSTILLOS', 'DR. REJAN L. TADEO'],
+        };
+    }
+
     private const CHED_LOGO_PATH = __DIR__ . '/../../public/assets/ched-logo.jpg';
     private const BAGONG_LOGO_PATH = __DIR__ . '/../../public/assets/bagong-pilipinas-logo.jpg';
 
@@ -259,9 +273,10 @@ final class InstrumentXlsxExporter
                     }
                 }
             }
+            $evaluators = self::programEvaluators($progCode);
             $lines[] = '';
-            $lines[] = 'Evaluated by: MR. EDWARD D. BUSTILLOS | DR. REJAN L. TADEO | MARIDEL T. NEGRADAS (CHED NCR ES II)';
-            $lines[] = 'Conforme: MR. ROCLYN B. YAMSON (Dean, IICT) | PASTOR JAYVIE G. VALENZUELA (HR Head)';
+            $lines[] = 'Evaluated by: ' . $evaluators[0] . ' | ' . $evaluators[1] . ' | MARIDEL T. NEGRADAS (CHED NCR ES II)';
+            $lines[] = 'Conforme: MR. ROCLYN B. YAMSON (Dean, IICT) | PASTOR JAYVIE G. VALENZUELA (HR Head) | Date: Dec. 10, 2026';
             file_put_contents($pdfPath, $this->buildMinimalPdf($lines));
         }
 
@@ -451,10 +466,11 @@ final class InstrumentXlsxExporter
         $merges[] = "A{$r}:G{$r}";
         $addRow([], 14);
 
+        $evaluators = self::programEvaluators($progCode);
         $r = $addRow([
-            ['v' => 'MR. EDWARD D. BUSTILLOS', 's' => 15], ['v' => '', 's' => 15], ['v' => '', 's' => 15],
+            ['v' => $evaluators[0], 's' => 15], ['v' => '', 's' => 15], ['v' => '', 's' => 15],
             ['v' => '', 's' => 0],
-            ['v' => 'DR. REJAN L. TADEO', 's' => 15], ['v' => '', 's' => 15], ['v' => '', 's' => 15],
+            ['v' => $evaluators[1], 's' => 15], ['v' => '', 's' => 15], ['v' => '', 's' => 15],
         ], 16);
         $merges[] = "A{$r}:C{$r}";
         $merges[] = "E{$r}:G{$r}";
