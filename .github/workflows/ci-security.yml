@@ -1,0 +1,104 @@
+name: CI Security Checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch name to clone (required for SHA-256 repository compatibility)
+        required: false
+        type: string
+        default: ''
+  pull_request:
+    branches:
+      - dev
+      - tst
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Security & Syntax Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          BRANCH="${INPUT_REF:-${HEAD_REF:-${REF_NAME:-dev}}}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            clone --depth=1 --branch "$BRANCH" "https://github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Block tracked .env files
+        run: |
+          set -euo pipefail
+          tracked_env=$(git ls-files | grep -E '(^|/)\.env($|\..+)' | grep -Ev '(\.example|\.sample|\.template)$' || true)
+          if [ -n "$tracked_env" ]; then
+            echo "::error::Tracked .env file(s) detected:"
+            echo "$tracked_env"
+            exit 1
+          fi
+          echo "PASS: No tracked .env files."
+
+      - name: Gitleaks secret scan (v8.21.2)
+        run: |
+          set -euo pipefail
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+          /tmp/gitleaks detect --no-git --source . --no-banner --redact
+
+      - name: Semgrep SAST (p/owasp-top-ten)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet semgrep
+          semgrep scan --config p/owasp-top-ten --error --metrics=off
+
+      - name: Trivy filesystem CVE scan (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          format: table
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: Syntax lint (PHP & JS)
+        run: |
+          set -euo pipefail
+          failed=0
+
+          while IFS= read -r -d '' f; do
+            if ! php -l "$f" >/dev/null; then
+              echo "::error::PHP syntax error in $f"
+              failed=1
+            fi
+          done < <(find . \( -path './.git' -o -path './vendor' -o -path './node_modules' \) -prune -o -type f -name '*.php' -print0)
+
+          while IFS= read -r -d '' f; do
+            if ! err=$(node --check "$f" 2>&1); then
+              if printf '%s' "$err" | grep -Eq "Cannot use import statement|Unexpected token 'export'|export|import"; then
+                if ! node --input-type=module --check < "$f" >/dev/null 2>&1; then
+                  echo "::error::JS/ESM syntax error in $f"
+                  failed=1
+                fi
+              else
+                echo "::error::JS syntax error in $f: $err"
+                failed=1
+              fi
+            fi
+          done < <(find . \( -path './.git' -o -path './vendor' -o -path './node_modules' \) -prune -o -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print0)
+
+          exit "$failed"
