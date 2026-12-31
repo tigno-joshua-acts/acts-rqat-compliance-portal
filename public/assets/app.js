@@ -427,6 +427,36 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const archFnBtn = event.target.closest('[data-archive-finding]');
+  if (archFnBtn) {
+    const [cid, action] = (archFnBtn.getAttribute('data-archive-finding') || '').split(':');
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    fetch('/api/tracker/comment/archive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _csrf: csrf, comment_id: Number(cid), action: action || 'archive' }),
+    }).then((r) => r.json()).then((d) => {
+      if (d.ok) window.location.reload();
+      else alert(d.error || 'Unable to update finding.');
+    }).catch(() => {});
+    return;
+  }
+
+  const delFnBtn = event.target.closest('[data-delete-finding]');
+  if (delFnBtn) {
+    if (!window.confirm('Permanently delete this finding? This cannot be undone.')) return;
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    fetch('/api/tracker/comment/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _csrf: csrf, comment_id: Number(delFnBtn.getAttribute('data-delete-finding')) }),
+    }).then((r) => r.json()).then((d) => {
+      if (d.ok) window.location.reload();
+      else alert(d.error || 'Unable to delete finding.');
+    }).catch(() => {});
+    return;
+  }
+
   const expandBtn = event.target.closest('[data-toggle-expand]');
   if (expandBtn) {
     const bodyEl = expandBtn.previousElementSibling;

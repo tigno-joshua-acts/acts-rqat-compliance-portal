@@ -101,4 +101,57 @@ return [
         $tagStmt->execute([(int) $manualBlocker['comment_id']]);
         TestAssert::assertSame('Blocker / Issue', (string) $tagStmt->fetchColumn(), 'Manual Blocker / Issue must remain Blocker / Issue');
     },
+
+    'V4FindingsAndCommentsTest::testArchiveRestoreAndDeleteFindings' => static function (): void {
+        $pdo = Database::pdo('test');
+        \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
+        (new V4MigrationService($pdo))->backfill();
+
+        $chairId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name = 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
+        $picId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name <> 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
+        $row = $pdo->query(
+            'SELECT m.deliverable_id, m.program_code, m.section_id
+             FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             WHERE d.archived_at IS NULL LIMIT 1'
+        )->fetch(PDO::FETCH_ASSOC);
+        $did = (int) $row['deliverable_id'];
+        $prog = (string) $row['program_code'];
+        $secId = (int) $row['section_id'];
+
+        $tracker = new V4TrackerService($pdo);
+        $eval = new V4EvaluationService($pdo);
+        $finding = $tracker->addComment($did, $chairId, 'Review Insight', 'Temporary RQAT finding to archive/delete', ['CHAIRPERSON']);
+        $fid = (int) $finding['comment_id'];
+
+        // 1. Non-steering PIC cannot archive or delete
+        TestAssert::assertThrows(\RuntimeException::class, static function () use ($tracker, $fid, $picId): void {
+            $tracker->archiveComment($fid, $picId, ['PIC'], 'archive');
+        }, 'Only Steering Committee');
+        TestAssert::assertThrows(\RuntimeException::class, static function () use ($tracker, $fid, $picId): void {
+            $tracker->deleteComment($fid, $picId, ['PIC']);
+        }, 'Only Steering Committee');
+
+        // 2. Archive hides from default workbench, visible with showArchived=true
+        $archived = $tracker->archiveComment($fid, $chairId, ['CHAIRPERSON'], 'archive');
+        TestAssert::assertTrue(!empty($archived['archived_at']), 'Archived finding must have archived_at');
+
+        $wbDefault = $eval->getCriterionWorkbench($prog, $secId, $chairId, ['CHAIRPERSON'], 'evaluation', false);
+        $idsDefault = array_map(static fn (array $f): int => (int) $f['comment_id'], $wbDefault['pinned_findings']);
+        TestAssert::assertTrue(!in_array($fid, $idsDefault, true), 'Archived finding must be hidden by default');
+
+        $wbWithArch = $eval->getCriterionWorkbench($prog, $secId, $chairId, ['CHAIRPERSON'], 'evaluation', true);
+        $idsWithArch = array_map(static fn (array $f): int => (int) $f['comment_id'], $wbWithArch['pinned_findings']);
+        TestAssert::assertTrue(in_array($fid, $idsWithArch, true), 'Archived finding must appear when showArchived=true');
+
+        // 3. Restore brings it back
+        $restored = $tracker->archiveComment($fid, $chairId, ['CHAIRPERSON'], 'restore');
+        TestAssert::assertTrue(empty($restored['archived_at']), 'Restored finding must clear archived_at');
+
+        // 4. Delete removes row permanently
+        $delRes = $tracker->deleteComment($fid, $chairId, ['CHAIRPERSON']);
+        TestAssert::assertTrue((bool) ($delRes['deleted'] ?? false), 'deleteComment must confirm deletion');
+        $cnt = (int) $pdo->query("SELECT COUNT(*) FROM v4_deliverable_comments WHERE comment_id = $fid")->fetchColumn();
+        TestAssert::assertSame(0, $cnt, 'Deleted finding must no longer exist in DB');
+    },
 ];

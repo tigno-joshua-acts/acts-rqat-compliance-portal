@@ -75,7 +75,7 @@ final class V4DashboardService
 
         // Overseer Attention counts
         $blockersCount = (int) $this->pdo->query(
-            "SELECT COUNT(DISTINCT c.deliverable_id) FROM v4_deliverable_comments c INNER JOIN v3_deliverables d ON d.deliverable_id = c.deliverable_id WHERE c.tag = 'Blocker / Issue' AND c.resolved_at IS NULL AND d.archived_at IS NULL"
+            "SELECT COUNT(DISTINCT c.deliverable_id) FROM v4_deliverable_comments c INNER JOIN v3_deliverables d ON d.deliverable_id = c.deliverable_id WHERE c.tag = 'Blocker / Issue' AND c.resolved_at IS NULL AND c.archived_at IS NULL AND d.archived_at IS NULL"
         )->fetchColumn();
         $reassignPending = (int) $this->pdo->query(
             'SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL AND reassignment_requested_to_officer_id IS NOT NULL'
@@ -93,6 +93,7 @@ final class V4DashboardService
              FROM v4_deliverable_comments c
              INNER JOIN v3_deliverables d ON d.deliverable_id = c.deliverable_id AND d.archived_at IS NULL
              LEFT JOIN officers o ON o.officer_id = c.officer_id
+             WHERE c.archived_at IS NULL
              ORDER BY c.created_at DESC, c.comment_id DESC
              LIMIT 60"
         )->fetchAll(PDO::FETCH_ASSOC);

@@ -128,7 +128,7 @@ final class V4TrackerService
             $fStmt = $this->pdo->prepare(
                 "SELECT deliverable_id, tag, body, resolved_at, created_at
                  FROM v4_deliverable_comments
-                 WHERE deliverable_id IN ({$placeholders}) AND tag IN ('Review Insight', 'Blocker / Issue')
+                 WHERE deliverable_id IN ({$placeholders}) AND tag IN ('Review Insight', 'Blocker / Issue') AND archived_at IS NULL
                  ORDER BY comment_id DESC"
             );
             $fStmt->execute($delivIds);
@@ -653,6 +653,57 @@ final class V4TrackerService
         }
 
         return $this->fetchComment($commentId);
+    }
+
+    /**
+     * Archive or restore a Steering Committee finding (Review Insight / Blocker / Issue).
+     *
+     * @param list<string> $actorRoles
+     * @return array<string, mixed>
+     */
+    public function archiveComment(int $commentId, int $actorId, array $actorRoles, string $action = 'archive'): array
+    {
+        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+            throw new RuntimeException('Only Steering Committee members can archive or restore findings.', 403);
+        }
+        $row = $this->fetchComment($commentId);
+        if (!in_array((string) $row['tag'], ['Review Insight', 'Blocker / Issue'], true)) {
+            throw new RuntimeException('Only Review Insight or Blocker / Issue entries can be archived.', 422);
+        }
+        $did = (int) $row['deliverable_id'];
+        $actorName = $this->officerName($actorId);
+        if ($action === 'restore') {
+            $this->pdo->prepare('UPDATE v4_deliverable_comments SET archived_at = NULL, archived_by_officer_id = NULL WHERE comment_id = ?')
+                ->execute([$commentId]);
+            $this->insertComment($did, $actorId, 'System Audit', sprintf('Restored finding #%d (%s) by %s', $commentId, (string) $row['tag'], $actorName));
+        } else {
+            $this->pdo->prepare('UPDATE v4_deliverable_comments SET archived_at = NOW(), archived_by_officer_id = ? WHERE comment_id = ?')
+                ->execute([$actorId, $commentId]);
+            $this->insertComment($did, $actorId, 'System Audit', sprintf('Archived finding #%d (%s) by %s', $commentId, (string) $row['tag'], $actorName));
+        }
+        return $this->fetchComment($commentId);
+    }
+
+    /**
+     * Permanently delete a Steering Committee finding (Review Insight / Blocker / Issue).
+     *
+     * @param list<string> $actorRoles
+     * @return array<string, mixed>
+     */
+    public function deleteComment(int $commentId, int $actorId, array $actorRoles): array
+    {
+        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+            throw new RuntimeException('Only Steering Committee members can delete findings.', 403);
+        }
+        $row = $this->fetchComment($commentId);
+        if (!in_array((string) $row['tag'], ['Review Insight', 'Blocker / Issue'], true)) {
+            throw new RuntimeException('Only Review Insight or Blocker / Issue entries can be deleted.', 422);
+        }
+        $did = (int) $row['deliverable_id'];
+        $actorName = $this->officerName($actorId);
+        $this->pdo->prepare('DELETE FROM v4_deliverable_comments WHERE comment_id = ?')->execute([$commentId]);
+        $this->insertComment($did, $actorId, 'System Audit', sprintf('Deleted finding #%d (%s) by %s', $commentId, (string) $row['tag'], $actorName));
+        return ['deleted' => true, 'comment_id' => $commentId];
     }
 
     /**

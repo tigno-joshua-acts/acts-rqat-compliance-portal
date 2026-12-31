@@ -660,15 +660,19 @@ final class V4PortalController
         // Right column: Pinned Steering Committee Findings + Evaluator Observations + Area Comments & Activity Stream
         $openCnt = (int) ($wb['open_findings_count'] ?? 0);
         $resCnt = (int) ($wb['resolved_findings_count'] ?? 0);
+        $archCnt = (int) ($wb['archived_findings_count'] ?? 0);
         $findingsHtml = '';
         foreach ($wb['pinned_findings'] as $fn) {
+            $isArchived = !empty($fn['archived_at']);
             $isResolved = !empty($fn['resolved_at']);
-            $state = $isResolved ? 'resolved' : 'open';
-            $cardCls = $isResolved ? 'finding-card is-addressed' : 'finding-card is-open';
+            $state = $isArchived ? 'archived' : ($isResolved ? 'resolved' : 'open');
+            $cardCls = $isArchived ? 'finding-card is-addressed' : ($isResolved ? 'finding-card is-addressed' : 'finding-card is-open');
             $tagCls = ((string) $fn['tag'] === 'Blocker / Issue') ? 'badge-err' : 'badge-warn';
-            $stateBadge = $isResolved
-                ? '<span class="badge-acts badge-ok">Resolved</span>'
-                : '<span class="badge-acts badge-err">Open</span>';
+            $stateBadge = $isArchived
+                ? '<span class="badge-acts badge-neutral">Archived</span>'
+                : ($isResolved
+                    ? '<span class="badge-acts badge-ok">Resolved</span>'
+                    : '<span class="badge-acts badge-err">Open</span>');
             $fnTs = !empty($fn['created_at']) ? date('M j, Y g:i A', strtotime((string) $fn['created_at'])) : '';
             $resMeta = '';
             if ($isResolved) {
@@ -680,24 +684,30 @@ final class V4PortalController
             }
             $fnAction = '';
             if ($wb['is_steering']) {
-                if ($isResolved) {
-                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reopen-finding="' . (int) $fn['comment_id'] . '">Reopen</button>';
+                $fid = (int) $fn['comment_id'];
+                if ($isArchived) {
+                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':restore">Restore</button>';
+                } elseif ($isResolved) {
+                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reopen-finding="' . $fid . '">Reopen</button>'
+                        . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
                 } else {
                     $fnPayload = LayoutView::e(json_encode([
-                        'comment_id' => (int) $fn['comment_id'],
+                        'comment_id' => $fid,
                         'code' => (string) ($fn['doc_code'] ?: $fn['item_code']),
                         'tag' => (string) $fn['tag'],
                         'body' => (string) $fn['body'],
                     ], JSON_THROW_ON_ERROR));
-                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-resolve-finding="' . $fnPayload . '">Resolve</button>';
+                    $fnAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-resolve-finding="' . $fnPayload . '">Resolve</button>'
+                        . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-archive-finding="' . $fid . ':archive">Archive</button>';
                 }
+                $fnAction .= '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-delete-finding="' . $fid . '">Delete</button>';
             }
-            $findingsHtml .= '<div class="' . $cardCls . '" data-finding-state="' . $state . '"' . ($isResolved ? ' hidden' : '') . '>'
+            $findingsHtml .= '<div class="' . $cardCls . '" data-finding-state="' . $state . '"' . (($isResolved || $isArchived) ? ' hidden' : '') . '>'
                 . '<div class="note-meta"><strong>' . LayoutView::e((string) ($fn['doc_code'] ?: $fn['item_code'])) . '</strong>'
                 . '<div class="finding-badges"><span class="badge-acts ' . $tagCls . '">' . LayoutView::e((string) $fn['tag']) . '</span>' . $stateBadge . '</div></div>'
                 . '<div>' . LayoutView::e((string) $fn['body']) . '</div>'
                 . $resMeta
-                . '<div class="finding-meta-row"><span class="note-ts">' . LayoutView::e((string) ($fn['author_name'] ?: 'Steering Committee')) . ($fnTs !== '' ? ' &bull; ' . LayoutView::e($fnTs) : '') . '</span>' . $fnAction . '</div>'
+                . '<div class="finding-meta-row"><span class="note-ts">' . LayoutView::e((string) ($fn['author_name'] ?: 'Steering Committee')) . ($fnTs !== '' ? ' &bull; ' . LayoutView::e($fnTs) : '') . '</span><div class="row-actions-wrap">' . $fnAction . '</div></div>'
                 . '</div>';
         }
         if ($findingsHtml === '') {
@@ -708,7 +718,8 @@ final class V4PortalController
             ? '<div class="filter-pills" data-filter-group="findings">'
             . '<button type="button" class="filter-pill is-active" data-filter-val="open">Open (' . $openCnt . ')</button>'
             . '<button type="button" class="filter-pill" data-filter-val="resolved">Resolved (' . $resCnt . ')</button>'
-            . '<button type="button" class="filter-pill" data-filter-val="all">All (' . ($openCnt + $resCnt) . ')</button>'
+            . ($archCnt > 0 ? '<button type="button" class="filter-pill" data-filter-val="archived">Archived (' . $archCnt . ')</button>' : '')
+            . '<button type="button" class="filter-pill" data-filter-val="all">All (' . ($openCnt + $resCnt + $archCnt) . ')</button>'
             . '</div>'
             : '';
 
@@ -1339,6 +1350,8 @@ final class V4PortalController
                 '/api/tracker/edit-structure' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->editDeliverableStructure((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
                 '/api/tracker/comment' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->addComment((int) ($input['deliverable_id'] ?? 0), $oid, (string) ($input['tag'] ?? 'Progress Note'), (string) ($input['body'] ?? ''), $roles)]],
                 '/api/tracker/comment/resolve' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->resolveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'resolve'), (string) ($input['resolution_note'] ?? ''))]],
+                '/api/tracker/comment/archive' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->archiveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'archive'))]],
+                '/api/tracker/comment/delete' => ['status' => 200, 'json' => ['ok' => true] + $tracker->deleteComment((int) ($input['comment_id'] ?? 0), $oid, $roles)],
                 '/api/tracker/request-reassignment' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->requestReassignment(
                     (int) ($input['deliverable_id'] ?? 0),
                     $oid,

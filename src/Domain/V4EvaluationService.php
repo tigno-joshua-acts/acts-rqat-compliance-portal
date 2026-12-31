@@ -219,22 +219,24 @@ final class V4EvaluationService
         $findings = [];
         $openFindingsCount = 0;
         $resolvedFindingsCount = 0;
+        $archivedFindingsCount = 0;
         if ($delivIds !== []) {
             $in = implode(',', array_fill(0, count($delivIds), '?'));
+            $archFilter = ($showArchived && $isSteering) ? '' : ' AND c.archived_at IS NULL';
             $cStmt = $this->pdo->prepare(
                 "SELECT c.*, o.full_name AS author_name, ro.full_name AS resolved_by_name, d.doc_code, d.item_code, d.required_artifact
                  FROM v4_deliverable_comments c
                  INNER JOIN v3_deliverables d ON d.deliverable_id = c.deliverable_id
                  LEFT JOIN officers o ON o.officer_id = c.officer_id
                  LEFT JOIN officers ro ON ro.officer_id = c.resolved_by_officer_id
-                 WHERE c.deliverable_id IN ($in)
-                 ORDER BY (c.resolved_at IS NOT NULL) ASC, c.created_at DESC, c.comment_id DESC
+                 WHERE c.deliverable_id IN ($in){$archFilter}
+                 ORDER BY (c.archived_at IS NOT NULL) ASC, (c.resolved_at IS NOT NULL) ASC, c.created_at DESC, c.comment_id DESC
                  LIMIT 80"
             );
             $cStmt->execute($delivIds);
             $deduped = [];
             foreach ($cStmt->fetchAll(PDO::FETCH_ASSOC) as $cm) {
-                $stateKey = empty($cm['resolved_at']) ? 'open' : 'resolved';
+                $stateKey = !empty($cm['archived_at']) ? 'archived' : (empty($cm['resolved_at']) ? 'open' : 'resolved');
                 $key = $stateKey . '|' . (string) $cm['tag'] . '|' . strtolower(trim((string) $cm['body']));
                 if (!isset($deduped[$key])) {
                     $cm['_base_code'] = (string) ($cm['doc_code'] ?: $cm['item_code']);
@@ -249,7 +251,9 @@ final class V4EvaluationService
                 unset($cm['_base_code'], $cm['_extra_cnt']);
                 if (in_array((string) $cm['tag'], ['Review Insight', 'Blocker / Issue'], true)) {
                     $findings[] = $cm;
-                    if (empty($cm['resolved_at'])) {
+                    if (!empty($cm['archived_at'])) {
+                        $archivedFindingsCount++;
+                    } elseif (empty($cm['resolved_at'])) {
                         $openFindingsCount++;
                     } else {
                         $resolvedFindingsCount++;
@@ -283,6 +287,7 @@ final class V4EvaluationService
             'pinned_findings' => $findings,
             'open_findings_count' => $openFindingsCount,
             'resolved_findings_count' => $resolvedFindingsCount,
+            'archived_findings_count' => $archivedFindingsCount,
             'comments' => $comments,
             'officers' => (new V4TrackerService($this->pdo))->listActiveOfficers(),
             'all_deliverables' => $isSteering
