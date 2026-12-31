@@ -48,6 +48,7 @@ final class V4MigrationService
             'insights_seeded' => $insightCount,
             'descriptions_seeded' => $this->seedRequirementDescriptions(),
             'raw_findings_seeded' => $this->seedRawEvaluationFindings(),
+            'drive_links_seeded' => $this->seedDriveLinks(),
         ];
     }
 
@@ -543,5 +544,38 @@ final class V4MigrationService
             }
         }
         return $updated;
+    }
+
+    /**
+     * Populates for_review_url and finalized_url from the canonical Drive folder fixture
+     * only when blank, preserving any user-edited links.
+     */
+    private function seedDriveLinks(): int
+    {
+        $fixture = dirname(__DIR__, 2) . '/scripts/fixtures/gdrive_links_seed.json';
+        if (!is_file($fixture)) {
+            return 0;
+        }
+        $decoded = json_decode((string) file_get_contents($fixture), true);
+        if (!is_array($decoded)) {
+            return 0;
+        }
+
+        $upd = $this->pdo->prepare(
+            "UPDATE v3_deliverables
+             SET for_review_url = CASE WHEN for_review_url IS NULL OR TRIM(for_review_url) = '' THEN ? ELSE for_review_url END,
+                 finalized_url = CASE WHEN finalized_url IS NULL OR TRIM(finalized_url) = '' THEN ? ELSE finalized_url END
+             WHERE doc_code = ? AND archived_at IS NULL
+               AND ((for_review_url IS NULL OR TRIM(for_review_url) = '') OR (finalized_url IS NULL OR TRIM(finalized_url) = ''))"
+        );
+        $cnt = 0;
+        foreach ($decoded as $code => $urls) {
+            if (!is_array($urls) || count($urls) < 2) {
+                continue;
+            }
+            $upd->execute([(string) $urls[0], (string) $urls[1], (string) $code]);
+            $cnt += $upd->rowCount();
+        }
+        return $cnt;
     }
 }
