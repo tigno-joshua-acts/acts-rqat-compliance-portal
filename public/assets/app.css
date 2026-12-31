@@ -423,6 +423,7 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
   inset: 0;
   z-index: 1200;
   background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -431,18 +432,48 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
 
 .wizard-modal-backdrop[hidden] { display: none; }
 
+@keyframes wizardModalIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .wizard-modal-dialog {
   width: 100%;
   max-width: 640px;
   max-height: 90vh;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-top: 4px solid var(--acts-royal);
-  border-radius: 10px;
-  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28);
+  border-radius: 12px;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.3);
   display: flex;
   flex-direction: column;
+  animation: wizardModalIn 0.16s ease-out;
+}
+
+.wizard-modal-dialog > [data-wiz-step],
+.wizard-modal-dialog > form,
+.wizard-modal-dialog > form > [data-wiz-step] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wizard-modal-dialog > [data-wiz-step][hidden],
+.wizard-modal-dialog > form > [data-wiz-step][hidden],
+#upd-step-1[hidden],
+#upd-step-2[hidden] {
+  display: none;
+}
+
+#upd-step-1,
+#upd-step-2 {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .wizard-modal-header {
@@ -479,21 +510,24 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
 .wizard-modal-close:hover { background: #e2e8f0; }
 
 .wizard-modal-body {
-  padding: 1rem 1.15rem;
+  padding: 1.05rem 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 0.85rem;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .wizard-modal-footer {
-  padding: 0.8rem 1.15rem;
+  padding: 0.85rem 1.2rem;
   border-top: 1px solid var(--border);
   background: var(--surface-subtle);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: 0.55rem;
+  flex-shrink: 0;
 }
 
 .wizard-modal-grid {
@@ -1871,11 +1905,32 @@ tr[data-part].is-part-hidden { display: none; }
 .roster-login-input { padding: 0.28rem 0.5rem; border: 1px solid var(--border); border-radius: 5px; font-size: 0.78rem; width: 215px; }
 .btn-acts-danger-outline { color: var(--err-text); border-color: #fca5a5; }
 
-/* CSP-safe Bootstrap form-select override (no data:image/svg+xml) */
+/* Unified CSP-safe select dropdowns (no data:image/svg+xml) */
 .form-select {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  padding: 0.44rem 0.65rem;
+  font-size: 0.86rem;
+  font-family: inherit;
+  color: var(--text);
+  background-color: var(--surface);
   background-image: none;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  line-height: 1.4;
   appearance: auto;
-  padding-right: 0.75rem;
+}
+
+.form-select-sm {
+  min-height: 36px;
+  padding: 0.36rem 0.55rem;
+  font-size: 0.82rem;
+}
+
+select.form-select[multiple] {
+  min-height: 120px;
+  padding: 0.35rem;
 }
 
 /* Topbar pill consistency */
@@ -1917,10 +1972,11 @@ tr[data-part].is-part-hidden { display: none; }
 .filter-field select,
 .filter-field input {
   width: 100%;
+  min-height: 36px;
   padding: 0.38rem 0.55rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: 6px;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-family: inherit;
   background: var(--surface);
   color: var(--text);
