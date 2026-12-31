@@ -741,9 +741,12 @@ final class V4MigrationService
         $idLookup = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE deliverable_key = ? LIMIT 1');
         $delMapStmt = $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?');
         $insMapStmt = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, section_id, program_code) VALUES (?, ?, ?)');
+        $chkInsightStmt = $this->pdo->prepare("SELECT COUNT(*) FROM v4_deliverable_comments WHERE deliverable_id = ? AND tag IN ('Review Insight', 'Blocker / Issue') AND archived_at IS NULL");
+        $insInsightStmt = $this->pdo->prepare('INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, ?, ?)');
 
         $delivCount = 0;
         $mapCount = 0;
+        $insightCount = 0;
         $keptKeys = [];
 
         foreach ($items as $d) {
@@ -794,6 +797,22 @@ final class V4MigrationService
                     $mapCount += $insMapStmt->rowCount();
                 }
             }
+            $insights = $d['review_insights'] ?? [];
+            if (is_array($insights) && $insights !== []) {
+                $chkInsightStmt->execute([$did]);
+                if ((int) $chkInsightStmt->fetchColumn() === 0) {
+                    foreach ($insights as $ins) {
+                        $body = trim((string) ($ins['body'] ?? ''));
+                        if ($body === '') {
+                            continue;
+                        }
+                        $authName = strtoupper((string) ($ins['author_name'] ?? ''));
+                        $authId = $authName !== '' ? ($officerMap[$authName] ?? $fallbackOfficerId) : $fallbackOfficerId;
+                        $insInsightStmt->execute([$did, $authId, 'Review Insight', $body]);
+                        $insightCount++;
+                    }
+                }
+            }
         }
 
         $legacyPruned = 0;
@@ -813,7 +832,7 @@ final class V4MigrationService
             }
         }
 
-        return ['deliverables' => $delivCount, 'mappings' => $mapCount, 'legacy_pruned' => $legacyPruned];
+        return ['deliverables' => $delivCount, 'mappings' => $mapCount, 'insights_seeded' => $insightCount, 'legacy_pruned' => $legacyPruned];
     }
 
     /**
