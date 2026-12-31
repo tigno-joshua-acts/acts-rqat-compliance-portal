@@ -570,6 +570,16 @@ document.addEventListener('click', (event) => {
       document.querySelectorAll('#comments-feed [data-comment-kind]').forEach((el) => {
         el.hidden = val !== 'all' && el.getAttribute('data-comment-kind') !== val;
       });
+    } else if (mode === 'deliv-findings') {
+      const targetId = grp.getAttribute('data-filter-target') || '';
+      document.querySelectorAll(`#${targetId} [data-finding-state]`).forEach((el) => {
+        el.hidden = val !== 'all' && el.getAttribute('data-finding-state') !== val;
+      });
+    } else if (mode === 'deliv-comments') {
+      const targetId = grp.getAttribute('data-filter-target') || '';
+      document.querySelectorAll(`#${targetId} [data-comment-kind]`).forEach((el) => {
+        el.hidden = val !== 'all' && el.getAttribute('data-comment-kind') !== val;
+      });
     } else if (mode === 'dash-insights') {
       const moreToggle = document.querySelector('[data-toggle-insights-more]');
       const expanded = moreToggle?.getAttribute('data-expanded') === '1';

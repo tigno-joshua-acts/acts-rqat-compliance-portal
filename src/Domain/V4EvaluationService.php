@@ -277,8 +277,7 @@ final class V4EvaluationService
                  LEFT JOIN officers o ON o.officer_id = c.officer_id
                  LEFT JOIN officers ro ON ro.officer_id = c.resolved_by_officer_id
                  WHERE c.deliverable_id IN ($in){$archFilter}
-                 ORDER BY (c.archived_at IS NOT NULL) ASC, (c.resolved_at IS NOT NULL) ASC, c.created_at DESC, c.comment_id DESC
-                 LIMIT 250"
+                 ORDER BY (c.archived_at IS NOT NULL) ASC, (c.resolved_at IS NOT NULL) ASC, c.created_at DESC, c.comment_id DESC"
             );
             $cStmt->execute($delivIds);
             $deduped = [];
