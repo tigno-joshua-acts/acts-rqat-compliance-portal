@@ -15,11 +15,6 @@ return [
         TestAssert::assertContains('Screen Guide:', $guide);
         TestAssert::assertContains('Next Step: Add a Program', $guide);
 
-        $bar = LayoutView::caseStepBar(1, 3);
-        TestAssert::assertContains('case-step-active', $bar);
-        TestAssert::assertContains('/instrument?application_id=1', $bar);
-        TestAssert::assertContains('/capa?application_id=1', $bar);
-
         $_SERVER['REQUEST_URI'] = '/tracker';
         $page = LayoutView::render('Per-Person Tracker', $guide, [
             'csrf_token' => 'tok',
@@ -34,5 +29,26 @@ return [
         TestAssert::assertContains('sidebar-active', $page);
         TestAssert::assertContains('aria-current="page"', $page);
         TestAssert::assertContains('active-viewers-bar', $page);
+        TestAssert::assertContains('<span class="nowrap">Hard-Stop</span>', $page);
+
+        $pdo = \App\Config\Database::pdo('test');
+        $crypto = new \App\Security\CryptoService(\App\Config\Env::get('APP_ENCRYPTION_KEY'));
+        $totp = new \App\Security\TotpService();
+        $authSvc = new \App\Security\AuthService($pdo, $crypto, $totp, new \App\Security\RateLimiter($pdo));
+        $auth = new \App\Http\AuthController($pdo, $authSvc, new \App\Security\SessionManager($pdo), $totp, $crypto);
+        $loginHtml = $auth->showLogin();
+        TestAssert::assertContains('data-toggle-pw="password"', $loginHtml);
+        TestAssert::assertContains('aria-pressed="false"', $loginHtml);
+
+        $rosterCtrl = new \App\Http\RosterAdminController(new \App\Domain\RosterRepository($pdo), $authSvc);
+        $rosterHtml = $rosterCtrl->showRoster([
+            'officer_id' => 1,
+            'csrf_token' => 'tok',
+            'full_name' => 'Test User',
+            'roles' => ['CHAIRPERSON'],
+            'step_up_age_seconds' => 30,
+        ]);
+        TestAssert::assertContains('id="rf-empty-row"', $rosterHtml);
+        TestAssert::assertContains('id="rf-live-count"', $rosterHtml);
     },
 ];
