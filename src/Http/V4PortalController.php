@@ -1623,8 +1623,8 @@ final class V4PortalController
             $picOpts .= '<option value="' . (int) $o['officer_id'] . '">' . LayoutView::e((string) $o['full_name']) . '</option>';
         }
 
-        $updateModal = '<div id="modal-update-task" class="wizard-modal-backdrop" hidden><div class="wizard-modal-dialog">'
-            . '<div class="wizard-modal-header"><div><h3 class="wizard-modal-title" id="upd-modal-title">Transition Requirement</h3><div class="wizard-modal-subtitle">Guided CHED-RQAT Status Progression</div></div><button type="button" class="wizard-modal-close" data-close-modal>&times;</button></div>'
+        $updateModal = '<div id="modal-update-task" class="wizard-modal-backdrop" hidden><div class="wizard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">'
+            . '<div class="wizard-modal-header"><div><h3 class="wizard-modal-title" id="upd-modal-title">Transition Requirement</h3><div class="wizard-modal-subtitle">Guided CHED-RQAT Status Progression</div></div><button type="button" class="wizard-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
             . '<div id="upd-step-1"><div class="wizard-modal-body">'
             . '<div class="wizard-stepper"><span class="step-pill is-active">1. Prepare Transition</span><span class="step-pill">2. Review &amp; Confirm</span></div>'
             . '<div class="wizard-guide-box" id="upd-guide-text"><strong>What you need to do:</strong> Confirm the details below to advance this requirement.</div>'
@@ -1763,8 +1763,9 @@ final class V4PortalController
         string $fieldsHtml,
         string $commitLabel = 'Proceed &amp; Commit'
     ): string {
-        return '<div id="' . LayoutView::e($id) . '" class="wizard-modal-backdrop" hidden><div class="wizard-modal-dialog">'
-            . '<div class="wizard-modal-header"><div><h3 class="wizard-modal-title">' . LayoutView::e($title) . '</h3>'
+        $safeId = LayoutView::e($id);
+        return '<div id="' . $safeId . '" class="wizard-modal-backdrop" hidden><div class="wizard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="' . $safeId . '-title">'
+            . '<div class="wizard-modal-header"><div><h3 id="' . $safeId . '-title" class="wizard-modal-title">' . LayoutView::e($title) . '</h3>'
             . ($subtitle !== '' ? '<div class="wizard-modal-subtitle">' . LayoutView::e($subtitle) . '</div>' : '')
             . '</div><button type="button" class="wizard-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
             . '<form data-api-form="' . LayoutView::e($apiAction) . '" data-wizard="1">'
