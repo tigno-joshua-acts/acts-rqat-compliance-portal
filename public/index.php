@@ -33,7 +33,10 @@ if (PHP_SAPI === 'cli-server') {
     }
 }
 
-HttpGuard::emitSecurityHeaders();
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+HttpGuard::emitSecurityHeaders($isHttps);
+$isApi = str_starts_with($uriPath, '/api/');
 
 try {
     $env = getenv('APP_ENV') ?: null;
@@ -53,7 +56,8 @@ try {
     $authCtrl = new AuthController($pdo, $auth, $sessions, $totp, $crypto);
     $rosterCtrl = new RosterAdminController($roster, $auth);
     $rollupSvc = new App\Domain\ComplianceRollupService($pdo, $instrumentEngine);
-    $govCtrl = new GovernanceController($gov, $intake, $roster, $rollupSvc);
+    $gdriveSyncSvc = new App\Domain\GDriveSyncService($pdo);
+    $govCtrl = new GovernanceController($gov, $intake, $roster, $rollupSvc, $pdo, $gdriveSyncSvc);
     $instCtrl = new InstrumentController($instrumentEngine, $psgCatalog, $intake, $rollupSvc, new App\Domain\InstrumentXlsxExporter());
     $myTasksCtrl = new App\Http\MyTasksController($pdo);
     $vaultCtrl = new VaultController($vaultService, $intake);
@@ -72,14 +76,17 @@ try {
     $rmCtrl = new App\Http\RoadmapController($rmSvc, $intake);
     $capaSvc = new App\Domain\CapaResubmissionService($pdo, new App\Domain\HygieneScannerService());
     $capaCtrl = new App\Http\CapaController($capaSvc, $intake);
+    $wbSvc = new App\Domain\DeliverableWorkbenchService($pdo);
+    $wbCtrl = new App\Http\WorkbenchController($wbSvc, $gdriveSyncSvc);
 
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
     $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? 'Browser');
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
 
     $rawCookie = isset($_COOKIE[SessionManager::COOKIE_NAME]) ? (string) $_COOKIE[SessionManager::COOKIE_NAME] : '';
-    $session = $rawCookie !== '' ? $sessions->validateAndTouch($rawCookie) : null;
+    $session = $rawCookie !== ''
+        ? ($uriPath === '/api/presence/ping' ? $sessions->validateReadOnly($rawCookie) : $sessions->validateAndTouch($rawCookie))
+        : null;
 
     if ($uriPath === '/login') {
         if ($method === 'POST') {
@@ -121,6 +128,12 @@ try {
     }
 
     if ($session === null) {
+        if ($isApi) {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'error' => 'Authentication required.']);
+            exit;
+        }
         if ($method === 'GET') {
             header('Location: /login', true, 303);
             exit;
@@ -132,9 +145,56 @@ try {
 
     if ($uriPath === '/logout' && $method === 'POST') {
         HttpGuard::requireCsrf($session, isset($_POST['_csrf']) ? (string) $_POST['_csrf'] : null);
+        (new \App\Domain\V4PresenceService($pdo))->clearSessionPresence((int) $session['session_id']);
         $sessions->revokeByToken($rawCookie);
         setcookie(SessionManager::COOKIE_NAME, '', SessionManager::cookieOptions($isHttps, -3600));
         header('Location: /login', true, 303);
+        exit;
+    }
+
+    // V4 TOTP Gate enforcement
+    $totpState = (string) ($session['totp_state'] ?? 'VERIFIED');
+    if ($totpState === 'SKIPPED_PIC' && \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? [])) {
+        $sessions->updateTotpState((int) $session['session_id'], 'PENDING_SETUP', false);
+        $totpState = 'PENDING_SETUP';
+    }
+    if ($uriPath === '/verify-totp') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleVerifyTotp($session, $_POST, $ip);
+            if (isset($res['redirect'])) {
+                header('Location: ' . $res['redirect'], true, (int) $res['status']);
+                exit;
+            }
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        echo $authCtrl->showVerifyTotp($session);
+        exit;
+    }
+    if ($uriPath === '/setup-totp') {
+        if ($method === 'POST') {
+            $res = $authCtrl->handleSetupTotp($session, $_POST, $ip);
+            if (isset($res['redirect'])) {
+                header('Location: ' . $res['redirect'], true, (int) $res['status']);
+                exit;
+            }
+            http_response_code((int) $res['status']);
+            echo $res['html'];
+            exit;
+        }
+        echo $authCtrl->showSetupTotp($session);
+        exit;
+    }
+    if (in_array($totpState, ['PENDING_VERIFY', 'PENDING_SETUP'], true)) {
+        if ($isApi) {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Two-factor verification required.', 'totp_state' => $totpState]);
+            exit;
+        }
+        $gateTarget = $totpState === 'PENDING_VERIFY' ? '/verify-totp' : '/setup-totp';
+        header('Location: ' . $gateTarget, true, 303);
         exit;
     }
 
@@ -158,7 +218,67 @@ try {
         echo $res['html'];
     };
 
+    $v4Ctrl = new \App\Http\V4PortalController($pdo);
+
+    if ($isApi && $method === 'POST') {
+        header('Content-Type: application/json; charset=utf-8');
+        $rawBody = file_get_contents('php://input', false, null, 0, 65537);
+        if (is_string($rawBody) && strlen($rawBody) > 65536) {
+            http_response_code(413);
+            echo json_encode(['ok' => false, 'error' => 'Request payload too large.']);
+            exit;
+        }
+        $input = $_POST;
+        if (is_string($rawBody) && trim($rawBody) !== '') {
+            $decoded = json_decode($rawBody, true);
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'error' => 'Malformed JSON payload.']);
+                exit;
+            }
+            $input = $decoded;
+        }
+        try {
+            HttpGuard::requireCsrf($session, isset($input['_csrf']) ? (string) $input['_csrf'] : ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null));
+        } catch (\Throwable $e) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Invalid CSRF token.']);
+            exit;
+        }
+        $apiRes = $v4Ctrl->handleApi($uriPath, $session, $input);
+        http_response_code((int) $apiRes['status']);
+        echo json_encode($apiRes['json']);
+        exit;
+    }
+
     if ($uriPath === '/' || $uriPath === '') {
+        echo $v4Ctrl->showDashboard($session);
+        exit;
+    }
+    if ($uriPath === '/tracker') {
+        echo $v4Ctrl->showTracker($session, $_GET);
+        exit;
+    }
+    if ($uriPath === '/evaluation-tool') {
+        echo $v4Ctrl->showEvaluationTool($session, $_GET);
+        exit;
+    }
+    if ($uriPath === '/criterion') {
+        echo $v4Ctrl->showCriterionWorkbench($session, $_GET);
+        exit;
+    }
+
+    // Clean redirects for retired V3 GET routes (preserving /instrument/export-xlsx & /instrument/export-pdf)
+    if ($method === 'GET' && in_array($uriPath, ['/workbench', '/my-tasks', '/capa', '/vault', '/workflow'], true)) {
+        header('Location: /tracker', true, 302);
+        exit;
+    }
+    if ($method === 'GET' && in_array($uriPath, ['/instrument', '/institution', '/applications', '/curriculum', '/calculators', '/roadmap', '/psg-catalog'], true)) {
+        header('Location: /evaluation-tool', true, 302);
+        exit;
+    }
+
+    if ($uriPath === '/_v3_legacy_home') {
         echo $govCtrl->showOverview($session);
     } elseif ($uriPath === '/institution' && $method === 'GET') {
         echo $govCtrl->showInstitution($session);
@@ -184,18 +304,22 @@ try {
         $send($rosterCtrl->handleRoles($session, $_POST));
     } elseif ($uriPath === '/my-tasks' && $method === 'GET') {
         echo $myTasksCtrl->showMyTasks($session);
+    } elseif ($uriPath === '/workbench' && $method === 'GET') {
+        echo $wbCtrl->showWorkbench($session, $_GET);
+    } elseif ($uriPath === '/workbench/update' && $method === 'POST') {
+        $send($wbCtrl->handleUpdate($session, $_POST));
+    } elseif ($uriPath === '/workbench/signoff' && $method === 'POST') {
+        $send($wbCtrl->handleSignOff($session, $_POST));
+    } elseif ($uriPath === '/workbench/sync-drive' && $method === 'POST') {
+        $send($wbCtrl->handleSyncDrive($session, $_POST));
+    } elseif ($uriPath === '/tracker/print' && $method === 'GET') {
+        echo $v4Ctrl->renderPrintTracker($session, $_GET);
     } elseif ($uriPath === '/instrument' && $method === 'GET') {
         echo $instCtrl->showInstrument($session, (int) ($_GET['application_id'] ?? 0));
-    } elseif ($uriPath === '/instrument/export-xlsx' && $method === 'GET') {
-        $dl = $instCtrl->exportXlsxDownload($session, (int) ($_GET['application_id'] ?? 0));
-        header('Content-Type: ' . $dl['content_type']);
-        header('Content-Disposition: attachment; filename="' . $dl['filename'] . '"');
-        echo $dl['body'];
-    } elseif ($uriPath === '/instrument/export-pdf' && $method === 'GET') {
-        $dl = $instCtrl->exportPdfDownload($session, (int) ($_GET['application_id'] ?? 0));
-        header('Content-Type: ' . $dl['content_type']);
-        header('Content-Disposition: attachment; filename="' . $dl['filename'] . '"');
-        echo $dl['body'];
+    } elseif ($uriPath === '/instrument/print' && $method === 'GET') {
+        echo $v4Ctrl->renderPrintInstrument($session, (string) ($_GET['program'] ?? 'BSCS'));
+    } elseif ($uriPath === '/instrument/transmittal' && $method === 'GET') {
+        echo $instCtrl->showTransmittalManifest($session, $pdo);
     } elseif ($uriPath === '/instrument/row' && $method === 'POST') {
         $send($instCtrl->handleRowPost($session, $_POST));
     } elseif ($uriPath === '/instrument/rows' && $method === 'POST') {
@@ -271,10 +395,20 @@ try {
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
     }
 } catch (RuntimeException $e) {
-    $code = in_array((int) $e->getCode(), [400, 401, 403, 422, 429], true) ? (int) $e->getCode() : 400;
+    $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422, 429], true) ? (int) $e->getCode() : 400;
     http_response_code($code);
-    echo LayoutView::render('Request Blocked', '<div class="card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div></div>');
+    if ($isApi) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+    } else {
+        echo LayoutView::render('Request Blocked', '<div class="card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div></div>');
+    }
 } catch (Throwable) {
     http_response_code(500);
-    echo LayoutView::render('Server Error', '<div class="card"><div class="alert alert-err">An unexpected error occurred.</div></div>');
+    if ($isApi) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => 'An unexpected error occurred.']);
+    } else {
+        echo LayoutView::render('Server Error', '<div class="card"><div class="alert alert-err">An unexpected error occurred.</div></div>');
+    }
 }

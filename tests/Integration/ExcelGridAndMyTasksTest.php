@@ -92,35 +92,49 @@ return [
             ]);
             TestAssert::assertSame(303, $login['status']);
 
-            // 1. De-duplicated GP/GR Progress Dashboard + Bootstrap 5 Sidebar Shell
+            // 1. V4 Unified Compliance Dashboard + Sidebar Shell
             $dash = $http('GET', '/');
             TestAssert::assertSame(200, $dash['status']);
             TestAssert::assertContains('/assets/bootstrap.min.css', $dash['body']);
-            TestAssert::assertContains('GP &amp; GR Compliance Progress Dashboard', $dash['body']);
+            TestAssert::assertContains('Unified Compliance Dashboard', $dash['body']);
             TestAssert::assertContains('BSCS', $dash['body']);
             TestAssert::assertContains('BSEMC', $dash['body']);
             TestAssert::assertContains('BSIS', $dash['body']);
 
-            // 2. Excel-style Evaluation Grid + .xlsx & .pdf export
-            $bscsId = (int) $pdo->query("SELECT application_id FROM applications WHERE program_code = 'BSCS'")->fetchColumn();
-            $inst = $http('GET', '/instrument?application_id=' . $bscsId);
+            // 2. V4 Per-Program Evaluation Tool + Print / Preview (retired .xlsx/.pdf exports)
+            $inst = $http('GET', '/evaluation-tool?program=BSCS');
             TestAssert::assertSame(200, $inst['status']);
-            TestAssert::assertContains('instrument-excel-grid', $inst['body']);
-            TestAssert::assertContains('Download .xlsx', $inst['body']);
-            TestAssert::assertContains('Download .pdf', $inst['body']);
+            TestAssert::assertContains('Print / Preview', $inst['body']);
+            TestAssert::assertTrue(!str_contains($inst['body'], 'Export .xlsx'), 'Export .xlsx button must be removed');
+            TestAssert::assertTrue(!str_contains($inst['body'], 'Export .pdf'), 'Export .pdf button must be removed');
 
-            $xlsx = $http('GET', '/instrument/export-xlsx?application_id=' . $bscsId);
-            TestAssert::assertSame(200, $xlsx['status']);
-            TestAssert::assertTrue(str_starts_with($xlsx['body'], 'PK'), 'Exported .xlsx must be a valid ZIP');
+            $legacyInst = $http('GET', '/instrument');
+            TestAssert::assertSame(302, $legacyInst['status']);
 
-            $pdf = $http('GET', '/instrument/export-pdf?application_id=' . $bscsId);
-            TestAssert::assertSame(200, $pdf['status']);
-            TestAssert::assertTrue(str_starts_with($pdf['body'], '%PDF-'), 'Exported .pdf must start with %PDF-');
+            $xlsx = $http('GET', '/instrument/export-xlsx?program=BSCS');
+            TestAssert::assertSame(404, $xlsx['status']);
 
-            // 3. Unified /my-tasks tracking & review queue
-            $tasks = $http('GET', '/my-tasks');
+            $pdf = $http('GET', '/instrument/export-pdf?program=BSCS');
+            TestAssert::assertSame(404, $pdf['status']);
+
+            $printInst = $http('GET', '/instrument/print?program=BSCS');
+            TestAssert::assertSame(200, $printInst['status']);
+            TestAssert::assertContains('COMMISSION ON HIGHER EDUCATION', $printInst['body']);
+
+            // 3. V4 Per-Person Tracker + Printable Personal Checklist + retired /my-tasks redirect
+            $tasks = $http('GET', '/tracker?officer_id=ALL');
             TestAssert::assertSame(200, $tasks['status']);
-            TestAssert::assertContains('My Assigned Deliverables &amp; Review Queue', $tasks['body']);
+            TestAssert::assertContains('Per-Person Tracker', $tasks['body']);
+            TestAssert::assertContains('Print / Preview Personal Checklist', $tasks['body']);
+            TestAssert::assertContains('trk-stage-summary', $tasks['body']);
+
+            $printTracker = $http('GET', '/tracker/print');
+            TestAssert::assertSame(200, $printTracker['status']);
+            TestAssert::assertContains('ACTS-RQAT-FM-001', $printTracker['body']);
+            TestAssert::assertContains('SUBMISSION MILESTONES', $printTracker['body']);
+
+            $legacyTasks = $http('GET', '/my-tasks');
+            TestAssert::assertSame(302, $legacyTasks['status']);
         } finally {
             proc_terminate($proc);
             proc_close($proc);

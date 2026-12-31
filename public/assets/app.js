@@ -1,45 +1,627 @@
+// V4 CSP-safe Client Behavior (Modals, 2-Step Review, Presence, Filters, API Forms)
+document.querySelectorAll('[data-width]').forEach((el) => {
+  el.style.width = el.getAttribute('data-width') || '0%';
+});
+
+// Collapsible Part I / Part II sections in Evaluation Tool
 document.addEventListener('click', (event) => {
-  const btn = event.target.closest('[data-copy-target]');
-  if (!btn) return;
-  const targetId = btn.getAttribute('data-copy-target');
-  const el = targetId ? document.getElementById(targetId) : null;
-  if (!el) return;
-  const text = (el.textContent || '').trim();
-  if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(() => {
-      const prev = btn.textContent;
-      btn.textContent = 'Copied';
-      setTimeout(() => { btn.textContent = prev; }, 1500);
-    }).catch(() => {});
+  const partBtn = event.target.closest('[data-part-toggle]');
+  if (partBtn) {
+    const slug = partBtn.getAttribute('data-part-toggle') || '';
+    const expanded = partBtn.getAttribute('aria-expanded') === 'true';
+    partBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+    partBtn.textContent = (expanded ? '▸ ' : '▾ ') + partBtn.textContent.replace(/^[▾▸]\s*/, '');
+    document.querySelectorAll(`tr[data-part="${slug}"]`).forEach((tr) => {
+      if (tr.classList.contains('nested-req-row')) {
+        if (expanded) tr.hidden = true;
+      } else {
+        tr.hidden = expanded;
+      }
+    });
+    return;
+  }
+
+  const critExpBtn = event.target.closest('[data-crit-expand]');
+  if (critExpBtn) {
+    const targetId = critExpBtn.getAttribute('data-crit-expand') || '';
+    const row = document.getElementById(targetId);
+    if (row) {
+      const expanded = critExpBtn.getAttribute('aria-expanded') === 'true';
+      critExpBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+      critExpBtn.textContent = (expanded ? '▸ ' : '▾ ') + critExpBtn.textContent.replace(/^[▾▸]\s*/, '');
+      row.hidden = expanded;
+    }
+    return;
+  }
+
+  const grpPartBtn = event.target.closest('[data-toggle-part]');
+  if (grpPartBtn) {
+    const slug = grpPartBtn.getAttribute('data-toggle-part') || '';
+    const expanded = grpPartBtn.getAttribute('aria-expanded') === 'true';
+    grpPartBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+    grpPartBtn.textContent = (expanded ? '▸ ' : '▾ ') + grpPartBtn.textContent.replace(/^[▾▸]\s*/, '');
+    document.querySelectorAll(`tr[data-group-part="${slug}"]:not(.group-part-row), tr[data-part-grp="${slug}"]`).forEach((tr) => {
+      tr.hidden = expanded;
+    });
+    return;
+  }
+
+  const grpAreaBtn = event.target.closest('[data-toggle-area]');
+  if (grpAreaBtn) {
+    const slug = grpAreaBtn.getAttribute('data-toggle-area') || '';
+    const expanded = grpAreaBtn.getAttribute('aria-expanded') === 'true';
+    grpAreaBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+    grpAreaBtn.textContent = (expanded ? '▸ ' : '▾ ') + grpAreaBtn.textContent.replace(/^[▾▸]\s*/, '');
+    document.querySelectorAll(`tr[data-area-grp="${slug}"]`).forEach((tr) => {
+      tr.hidden = expanded;
+    });
+    return;
+  }
+
+  const cwFilter = event.target.closest('[data-cw-filter]');
+  if (cwFilter) {
+    const kind = cwFilter.getAttribute('data-cw-filter') || 'ALL';
+    document.querySelectorAll('[data-cw-filter]').forEach((b) => b.classList.remove('is-active'));
+    cwFilter.classList.add('is-active');
+    document.querySelectorAll('tr[data-cw-type]').forEach((tr) => {
+      tr.hidden = kind !== 'ALL' && tr.getAttribute('data-cw-type') !== kind;
+    });
   }
 });
 
-function filterExcelGrid() {
-  const grid = document.getElementById('instrument-excel-grid');
-  if (!grid) return;
-  const partFilter = (document.getElementById('filter-part')?.value || 'ALL').toUpperCase();
-  const statusFilter = (document.getElementById('filter-status')?.value || 'ALL').toUpperCase();
-  const q = (document.getElementById('filter-search')?.value || '').trim().toLowerCase();
+// Live Roster table filtering
+function applyRosterFilters() {
+  const st = (document.getElementById('rf-status')?.value || '').toLowerCase();
+  const q = (document.getElementById('rf-search')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('tr[data-roster-row]').forEach((tr) => {
+    const rowSt = tr.getAttribute('data-status') || '';
+    const txt = (tr.textContent || '').toLowerCase();
+    const matchSt = !st || rowSt === st;
+    const matchQ = !q || txt.includes(q);
+    tr.hidden = !(matchSt && matchQ);
+  });
+}
+document.getElementById('rf-status')?.addEventListener('change', applyRosterFilters);
+document.getElementById('rf-search')?.addEventListener('input', applyRosterFilters);
 
-  grid.querySelectorAll('tbody tr').forEach((tr) => {
-    const part = (tr.getAttribute('data-part') || '').toUpperCase();
-    const status = (tr.getAttribute('data-status') || '').toUpperCase();
-    const text = (tr.textContent || '').toLowerCase();
-    const okPart = partFilter === 'ALL' || part === partFilter;
-    const okStatus = statusFilter === 'ALL' || status === statusFilter;
-    const okSearch = q === '' || text.includes(q);
-    tr.style.display = (okPart && okStatus && okSearch) ? '' : 'none';
+// Collapse All / Expand All on Per-Person Tracker
+document.getElementById('trk-collapse-all')?.addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  const collapse = btn.getAttribute('data-collapsed') !== '1';
+  btn.setAttribute('data-collapsed', collapse ? '1' : '0');
+  btn.textContent = collapse ? 'Expand All' : 'Collapse All';
+  document.querySelectorAll('[data-toggle-area]').forEach((ab) => {
+    ab.setAttribute('aria-expanded', collapse ? 'false' : 'true');
+    ab.textContent = (collapse ? '▸ ' : '▾ ') + ab.textContent.replace(/^[▾▸]\s*/, '');
+  });
+  document.querySelectorAll('#tracker-sheet tr[data-area-grp]').forEach((tr) => {
+    tr.hidden = collapse;
+  });
+});
+
+function resetWizardModal(modal) {
+  if (!modal) return;
+  const s1 = modal.querySelector('[data-wiz-step="1"]');
+  const s2 = modal.querySelector('[data-wiz-step="2"]');
+  const err = modal.querySelector('[data-wiz-err]');
+  if (s1) s1.hidden = false;
+  if (s2) s2.hidden = true;
+  if (err) { err.hidden = true; err.textContent = ''; }
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop, .wizard-modal-backdrop').forEach((m) => {
+    m.hidden = true;
+    resetWizardModal(m);
   });
 }
 
-document.addEventListener('input', (event) => {
-  if (event.target.closest('#instrument-filter-bar')) {
-    filterExcelGrid();
+document.getElementById('nav-toggle')?.addEventListener('click', () => {
+  const sb = document.getElementById('primary-sidebar');
+  const btn = document.getElementById('nav-toggle');
+  if (!sb || !btn) return;
+  const open = sb.classList.toggle('is-open');
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAllModals();
+});
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest('[data-print-page]')) {
+    window.print();
+    return;
+  }
+
+  const copyBtn = event.target.closest('[data-copy-target]');
+  if (copyBtn) {
+    const el = document.getElementById(copyBtn.getAttribute('data-copy-target') || '');
+    const text = (el?.textContent || '').trim();
+    if (text && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        const prev = copyBtn.textContent;
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = prev; }, 1500);
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  if (event.target.closest('[data-close-modal]') || event.target.classList.contains('modal-backdrop') || event.target.classList.contains('wizard-modal-backdrop')) {
+    closeAllModals();
+    return;
+  }
+
+  const openModalBtn = event.target.closest('[data-open-modal]');
+  if (openModalBtn) {
+    const target = document.getElementById(openModalBtn.getAttribute('data-open-modal') || '');
+    if (target) {
+      resetWizardModal(target);
+      target.hidden = false;
+    }
+    return;
+  }
+
+  const wizNext = event.target.closest('[data-wiz-next]');
+  if (wizNext) {
+    const form = wizNext.closest('form[data-wizard="1"]');
+    const s1 = form?.querySelector('[data-wiz-step="1"]');
+    const s2 = form?.querySelector('[data-wiz-step="2"]');
+    const sum = form?.querySelector('[data-wiz-summary]');
+    if (!form || !s1 || !s2 || !sum) return;
+    if (!form.reportValidity()) return;
+    sum.innerHTML = '';
+    s1.querySelectorAll('label.modal-label').forEach((lbl) => {
+      const ctrl = lbl.querySelector('input, select, textarea');
+      if (!ctrl || ctrl.type === 'hidden') return;
+      const key = (lbl.childNodes[0]?.textContent || '').trim() || ctrl.name || 'Field';
+      let val = '';
+      if (ctrl.tagName === 'SELECT') {
+        val = Array.from(ctrl.selectedOptions).map((o) => o.textContent.trim()).join(', ') || '(none)';
+      } else {
+        val = (ctrl.value || '').trim() || '(blank)';
+      }
+      const row = document.createElement('div');
+      row.className = 'wizard-diff-row';
+      const kEl = document.createElement('span');
+      kEl.className = 'wizard-diff-key';
+      kEl.textContent = key;
+      const vEl = document.createElement('span');
+      vEl.className = 'wizard-diff-val';
+      vEl.textContent = val;
+      row.appendChild(kEl);
+      row.appendChild(vEl);
+      sum.appendChild(row);
+    });
+    s1.hidden = true;
+    s2.hidden = false;
+    return;
+  }
+
+  const wizBack = event.target.closest('[data-wiz-back]');
+  if (wizBack) {
+    const form = wizBack.closest('form[data-wizard="1"]');
+    const s1 = form?.querySelector('[data-wiz-step="1"]');
+    const s2 = form?.querySelector('[data-wiz-step="2"]');
+    if (s1 && s2) { s2.hidden = true; s1.hidden = false; }
+    return;
+  }
+
+  const trBtn = event.target.closest('[data-transition-row]');
+  if (trBtn) {
+    const row = JSON.parse(trBtn.getAttribute('data-transition-row') || '{}');
+    const target = trBtn.getAttribute('data-target-status') || row.v4_status || 'Drafting';
+    const mode = trBtn.getAttribute('data-mode') || 'transition';
+    const modal = document.getElementById('modal-update-task');
+    if (!modal) return;
+    const orig = row.v4_status || 'Not Started';
+    const isExec = (row.task_type || 'DOCUMENT') === 'EXECUTION';
+    modal.dataset.origStatus = orig;
+    document.getElementById('upd-id').value = row.deliverable_id || '';
+    document.getElementById('upd-ver').value = row.row_version || 1;
+    document.getElementById('upd-type').value = row.task_type || 'DOCUMENT';
+    document.getElementById('upd-target-status').value = target;
+    document.getElementById('upd-mode').value = mode;
+    document.getElementById('upd-title').textContent = row.title || '';
+    document.getElementById('upd-from-badge').textContent = orig;
+    document.getElementById('upd-to-badge').textContent = mode === 'links' ? `${target} (Edit Links)` : target;
+    document.getElementById('upd-rev-url').value = row.for_review_url || '';
+    document.getElementById('upd-fin-url').value = row.finalized_url || '';
+    const noteEl = document.getElementById('upd-note');
+    if (noteEl) noteEl.value = row.completion_note || '';
+    const reasonEl = document.getElementById('upd-reason');
+    if (reasonEl) reasonEl.value = '';
+
+    const guide = document.getElementById('upd-guide-text');
+    if (guide) {
+      if (mode === 'links') {
+        guide.innerHTML = '<strong>What you need to do:</strong> Update the Google Drive Working Folder or Final PDF URL while keeping this item in <em>For Review</em>.';
+      } else if (target === 'Drafting' && orig === 'Not Started') {
+        guide.innerHTML = '<strong>What you need to do:</strong> Move this requirement into active <em>Drafting</em> (0.25 pts). You can attach your Working Folder URL now or when submitting for review.';
+      } else if (target === 'For Review' && orig === 'Drafting') {
+        guide.innerHTML = isExec
+          ? '<strong>What you need to do:</strong> Enter a brief completion note or optional proof link, then submit this task for Steering Committee review (0.50 pts).'
+          : '<strong>What you need to do:</strong> Attach the Google Drive <strong>Working Folder (For Review) URL</strong> so Steering Committee reviewers can inspect your draft (0.50 pts).';
+      } else if (target === 'Finalized') {
+        guide.innerHTML = isExec
+          ? '<strong>What you need to do:</strong> Confirm the execution task is complete to mark it <em>Finalized</em> (1.00 pt).'
+          : '<strong>What you need to do:</strong> Verify and attach the locked <strong>Final PDF URL</strong> before approving this requirement as <em>Finalized</em> (1.00 pt).';
+      } else if (target === 'Drafting' && orig === 'For Review') {
+        guide.innerHTML = '<strong>What you need to do:</strong> Return this item to <em>Drafting</em> and state what needs revision so the Lead PIC knows what to fix.';
+      } else if (target === 'For Review' && orig === 'Finalized') {
+        guide.innerHTML = '<strong>What you need to do:</strong> Reopen this finalized item back to <em>For Review</em> and note why further review is needed.';
+      } else {
+        guide.innerHTML = '<strong>What you need to do:</strong> Confirm the status reset below.';
+      }
+    }
+
+    document.getElementById('upd-doc-fields').hidden = isExec;
+    document.getElementById('upd-exec-fields').hidden = !isExec;
+    const revWrap = document.getElementById('upd-rev-wrap');
+    const finWrap = document.getElementById('upd-fin-wrap');
+    if (revWrap) revWrap.hidden = isExec || (target === 'Finalized' && mode !== 'links');
+    if (finWrap) finWrap.hidden = isExec || (target !== 'Finalized' && mode !== 'links');
+    const reasonWrap = document.getElementById('upd-reason-wrap');
+    if (reasonWrap) reasonWrap.hidden = !((orig === 'For Review' && target === 'Drafting') || (orig === 'Finalized' && target === 'For Review'));
+
+    document.getElementById('upd-step-1').hidden = false;
+    document.getElementById('upd-step-2').hidden = true;
+    document.getElementById('upd-err').hidden = true;
+    modal.hidden = false;
+    return;
+  }
+
+  const reaBtn = event.target.closest('[data-reassign-row]');
+  if (reaBtn) {
+    const row = JSON.parse(reaBtn.getAttribute('data-reassign-row') || '{}');
+    document.getElementById('rea-id').value = row.deliverable_id || '';
+    document.getElementById('rea-ver').value = row.row_version || 1;
+    const reaBanner = document.getElementById('rea-item-banner');
+    if (reaBanner) {
+      reaBanner.textContent = (row.doc_code ? row.doc_code + ' — ' : '') + (row.title || 'Deliverable');
+    }
+    const reaLead = document.getElementById('rea-lead');
+    if (reaLead && row.lead_officer_id) {
+      reaLead.value = String(row.lead_officer_id);
+    }
+    const reaCo = document.getElementById('rea-co');
+    if (reaCo) {
+      reaCo.value = row.co_owner_officer_id ? String(row.co_owner_officer_id) : '';
+    }
+    const reaReason = document.getElementById('rea-reason');
+    if (reaReason) reaReason.value = '';
+    document.getElementById('modal-reassign-task').hidden = false;
+    return;
+  }
+
+  const strBtn = event.target.closest('[data-edit-structure]');
+  if (strBtn) {
+    const row = JSON.parse(strBtn.getAttribute('data-edit-structure') || '{}');
+    document.getElementById('str-id').value = row.deliverable_id || '';
+    document.getElementById('str-ver').value = row.row_version || 1;
+    document.getElementById('str-prog').value = row.program_scope || 'BSCS';
+    document.getElementById('str-type').value = row.task_type || 'DOCUMENT';
+    document.getElementById('str-code').value = row.doc_code || '';
+    document.getElementById('str-date').value = row.target_gate_date || '2027-01-09';
+    document.getElementById('str-pic').value = String(row.lead_officer_id || '');
+    const strCo = document.getElementById('str-co');
+    if (strCo) {
+      strCo.value = row.co_owner_officer_id ? String(row.co_owner_officer_id) : '';
+    }
+    document.getElementById('str-area').value = row.eval_area || '';
+    document.getElementById('str-art').value = row.title || '';
+    document.getElementById('str-find').value = row.finding_summary || '';
+    const secSel = document.getElementById('str-secs');
+    if (secSel) {
+      const targetSid = String(row.section_id || '');
+      Array.from(secSel.options).forEach((opt) => {
+        opt.selected = targetSid !== '' && opt.value === targetSid;
+      });
+    }
+    document.getElementById('modal-edit-structure').hidden = false;
+    return;
+  }
+
+  const arcBtn = event.target.closest('[data-archive-row]');
+  if (arcBtn) {
+    const row = JSON.parse(arcBtn.getAttribute('data-archive-row') || '{}');
+    document.getElementById('arc-id').value = row.deliverable_id || '';
+    document.getElementById('arc-ver').value = row.row_version || 1;
+    document.getElementById('arc-title').textContent = row.title || '';
+    document.getElementById('modal-archive-deliverable').hidden = false;
+    return;
+  }
+
+  const rstBtn = event.target.closest('[data-restore-row]');
+  if (rstBtn) {
+    const row = JSON.parse(rstBtn.getAttribute('data-restore-row') || '{}');
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    fetch('/api/tracker/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _csrf: csrf, deliverable_id: row.deliverable_id, row_version: row.row_version }),
+    }).then((r) => r.json()).then((d) => {
+      if (!d.ok) alert(d.error || 'Restore failed.');
+      else window.location.reload();
+    });
+    return;
+  }
+
+  const secBtn = event.target.closest('[data-edit-section]');
+  if (secBtn) {
+    const sec = JSON.parse(secBtn.getAttribute('data-edit-section') || '{}');
+    document.getElementById('sec-id').value = sec.section_id || '';
+    document.getElementById('sec-code-lbl').textContent = sec.section_code || '';
+    document.getElementById('sec-part').value = sec.part_type || 'PART_I';
+    document.getElementById('sec-title').value = sec.title || '';
+    document.getElementById('modal-edit-section').hidden = false;
+    return;
+  }
+
+  const resBtn = event.target.closest('[data-resolve-reassign]');
+  if (resBtn) {
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    fetch('/api/tracker/resolve-reassignment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        _csrf: csrf,
+        deliverable_id: Number(resBtn.getAttribute('data-resolve-reassign')),
+        decision: resBtn.getAttribute('data-decision') || 'decline',
+      }),
+    }).then((r) => r.json()).then((d) => {
+      if (d.ok) window.location.reload();
+      else alert(d.error || 'Unable to process reassignment.');
+    }).catch(() => {});
+    return;
+  }
+
+  const resFnBtn = event.target.closest('[data-resolve-finding]');
+  if (resFnBtn) {
+    const fn = JSON.parse(resFnBtn.getAttribute('data-resolve-finding') || '{}');
+    document.getElementById('res-fn-id').value = fn.comment_id || '';
+    document.getElementById('res-fn-note').value = '';
+    const prev = document.getElementById('res-fn-preview');
+    if (prev) prev.textContent = `${fn.code || ''} (${fn.tag || ''}): ${fn.body || ''}`;
+    document.getElementById('modal-resolve-finding').hidden = false;
+    return;
+  }
+
+  const reopenFnBtn = event.target.closest('[data-reopen-finding]');
+  if (reopenFnBtn) {
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    fetch('/api/tracker/comment/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        _csrf: csrf,
+        comment_id: Number(reopenFnBtn.getAttribute('data-reopen-finding')),
+        action: 'reopen',
+      }),
+    }).then((r) => r.json()).then((d) => {
+      if (d.ok) window.location.reload();
+      else alert(d.error || 'Unable to reopen finding.');
+    }).catch(() => {});
+    return;
+  }
+
+  const expandBtn = event.target.closest('[data-toggle-expand]');
+  if (expandBtn) {
+    const bodyEl = expandBtn.previousElementSibling;
+    if (bodyEl) {
+      const clamped = bodyEl.classList.toggle('is-clamped');
+      expandBtn.textContent = clamped ? 'Show full note' : 'Show less';
+    }
+    return;
+  }
+
+  const moreBtn = event.target.closest('[data-toggle-insights-more]');
+  if (moreBtn) {
+    const expanded = moreBtn.getAttribute('data-expanded') === '1';
+    moreBtn.setAttribute('data-expanded', expanded ? '0' : '1');
+    document.querySelectorAll('#dash-insights-feed [data-insight-extra="1"]').forEach((el) => {
+      el.hidden = expanded;
+    });
+    const extraCnt = moreBtn.getAttribute('data-extra-count') || '';
+    moreBtn.textContent = expanded ? `Show ${extraCnt} more updates` : 'Show fewer updates';
+    return;
+  }
+
+  const pill = event.target.closest('.filter-pill');
+  if (pill) {
+    const grp = pill.closest('[data-filter-group]');
+    if (!grp) return;
+    const mode = grp.getAttribute('data-filter-group');
+    const val = pill.getAttribute('data-filter-val') || 'all';
+    grp.querySelectorAll('.filter-pill').forEach((p) => p.classList.toggle('is-active', p === pill));
+    if (mode === 'findings') {
+      document.querySelectorAll('#findings-feed [data-finding-state]').forEach((el) => {
+        el.hidden = val !== 'all' && el.getAttribute('data-finding-state') !== val;
+      });
+    } else if (mode === 'comments') {
+      document.querySelectorAll('#comments-feed [data-comment-kind]').forEach((el) => {
+        el.hidden = val !== 'all' && el.getAttribute('data-comment-kind') !== val;
+      });
+    } else if (mode === 'dash-insights') {
+      const moreToggle = document.querySelector('[data-toggle-insights-more]');
+      const expanded = moreToggle?.getAttribute('data-expanded') === '1';
+      document.querySelectorAll('#dash-insights-feed [data-insight-kind]').forEach((el) => {
+        if (val === 'all') {
+          el.hidden = !expanded && el.getAttribute('data-insight-extra') === '1';
+        } else {
+          el.hidden = el.getAttribute('data-insight-kind') !== val;
+        }
+      });
+      if (moreToggle) moreToggle.hidden = val !== 'all';
+    }
   }
 });
-document.addEventListener('change', (event) => {
-  if (event.target.closest('#instrument-filter-bar')) {
-    filterExcelGrid();
+
+document.getElementById('upd-review-btn')?.addEventListener('click', () => {
+  const modal = document.getElementById('modal-update-task');
+  const nextStatus = document.getElementById('upd-target-status').value;
+  const mode = document.getElementById('upd-mode').value || 'transition';
+  const origStatus = modal?.dataset.origStatus || '';
+  const isExec = document.getElementById('upd-type').value === 'EXECUTION';
+  const diff = document.getElementById('upd-diff');
+  diff.innerHTML = '';
+  const addDiff = (k, v) => {
+    const r = document.createElement('div');
+    r.className = 'wizard-diff-row';
+    const ke = document.createElement('span'); ke.className = 'wizard-diff-key'; ke.textContent = k;
+    const ve = document.createElement('span'); ve.className = 'wizard-diff-val'; ve.textContent = v;
+    r.appendChild(ke); r.appendChild(ve); diff.appendChild(r);
+  };
+  addDiff('Transition', mode === 'links' ? `${origStatus} (Edit Links)` : `${origStatus} -> ${nextStatus}`);
+  if (isExec) {
+    addDiff('Completion Note', document.getElementById('upd-note')?.value || '(none)');
+  } else {
+    if (!document.getElementById('upd-rev-wrap')?.hidden) {
+      addDiff('Working Folder URL', document.getElementById('upd-rev-url').value || '(blank)');
+    }
+    if (!document.getElementById('upd-fin-wrap')?.hidden) {
+      addDiff('Final PDF URL', document.getElementById('upd-fin-url').value || '(blank)');
+    }
+  }
+  if (!document.getElementById('upd-reason-wrap')?.hidden) {
+    addDiff('Reason / Note', document.getElementById('upd-reason')?.value || '(none)');
+  }
+  document.getElementById('upd-step-1').hidden = true;
+  document.getElementById('upd-step-2').hidden = false;
+});
+
+document.getElementById('upd-back-btn')?.addEventListener('click', () => {
+  document.getElementById('upd-step-2').hidden = true;
+  document.getElementById('upd-step-1').hidden = false;
+});
+
+document.getElementById('upd-commit-btn')?.addEventListener('click', async () => {
+  const errEl = document.getElementById('upd-err');
+  errEl.hidden = true;
+  const mode = document.getElementById('upd-mode').value || 'transition';
+  const targetStatus = document.getElementById('upd-target-status').value;
+  const endpoint = mode === 'links' ? '/api/tracker/update' : '/api/tracker/transition';
+  const payload = {
+    _csrf: document.getElementById('upd-csrf').value,
+    deliverable_id: Number(document.getElementById('upd-id').value),
+    row_version: Number(document.getElementById('upd-ver').value),
+    v4_status: targetStatus,
+    target_status: targetStatus,
+    for_review_url: document.getElementById('upd-rev-url').value,
+    finalized_url: document.getElementById('upd-fin-url').value,
+    completion_note: document.getElementById('upd-note')?.value || '',
+    transition_note: document.getElementById('upd-reason')?.value || '',
+  };
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    errEl.textContent = data.error || 'Transition failed.';
+    errEl.hidden = false;
+    return;
+  }
+  window.location.reload();
+});
+
+document.getElementById('add-task-type')?.addEventListener('change', (e) => {
+  const lbl = document.getElementById('add-code-label');
+  if (!lbl) return;
+  const isExec = e.target.value === 'EXECUTION';
+  const input = lbl.querySelector('input');
+  lbl.textContent = isExec ? 'Task Code (TSK-...) ' : 'Doc Code (DOC-...) ';
+  if (input) lbl.appendChild(input);
+});
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('form[data-api-form]');
+  if (!form) return;
+  e.preventDefault();
+  const fd = new FormData(form);
+  const body = Object.fromEntries(fd.entries());
+  if (fd.has('section_ids[]')) {
+    body.section_ids = fd.getAll('section_ids[]').map(Number).filter((n) => n > 0);
+    delete body['section_ids[]'];
+  }
+  const res = await fetch(form.getAttribute('data-api-form'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    const errEl = form.querySelector('[data-wiz-err]');
+    if (errEl) {
+      errEl.textContent = data.error || 'Action failed.';
+      errEl.hidden = false;
+    } else {
+      alert(data.error || 'Action failed.');
+    }
+    return;
+  }
+  window.location.reload();
+});
+
+// Auto-apply GET filter forms when dropdowns change or search clears/debounces
+document.addEventListener('change', (e) => {
+  const cov = e.target.closest('[data-toggle-cover]');
+  if (cov) {
+    const sheet = document.getElementById('pchk-sheet');
+    if (sheet) {
+      sheet.classList.toggle('is-cover-hidden', !cov.checked);
+    }
+    return;
+  }
+  const sel = e.target.closest('form[data-auto-submit] select');
+  if (sel && sel.form) {
+    sel.form.submit();
   }
 });
+let filterSearchTimer = null;
+document.addEventListener('input', (e) => {
+  const inp = e.target.closest('form[data-auto-submit] input[type="search"]');
+  if (!inp || !inp.form) return;
+  clearTimeout(filterSearchTimer);
+  filterSearchTimer = setTimeout(() => inp.form.submit(), inp.value.trim() === '' ? 50 : 380);
+});
+
+// 15s Active Viewers Presence Heartbeat (read-only, preserves 30m idle timeout)
+(function initPresence() {
+  const bar = document.getElementById('active-viewers-bar');
+  if (!bar) return;
+  const csrf = bar.getAttribute('data-presence-csrf') || '';
+  async function ping() {
+    if (document.hidden) return;
+    try {
+      const res = await fetch('/api/presence/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _csrf: csrf, current_path: window.location.pathname }),
+      });
+      const data = await res.json();
+      if (!data.ok || !Array.isArray(data.viewers)) return;
+      bar.innerHTML = '';
+      if (data.viewers.length === 0) return;
+      const lbl = document.createElement('span');
+      lbl.className = 'viewers-label';
+      lbl.textContent = 'Active Viewers:';
+      bar.appendChild(lbl);
+      data.viewers.forEach((v, idx) => {
+        const pill = document.createElement('span');
+        pill.className = 'viewer-pill';
+        const av = document.createElement('span');
+        av.className = 'viewer-avatar av-' + ((idx % 4) + 1);
+        av.setAttribute('aria-hidden', 'true');
+        av.textContent = v.initials || '?';
+        pill.appendChild(av);
+        pill.appendChild(document.createTextNode(v.full_name.split(',')[0]));
+        bar.appendChild(pill);
+      });
+    } catch (_) {}
+  }
+  ping();
+  setInterval(ping, 15000);
+})();

@@ -193,12 +193,18 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpa
     if (is_file($existingFixture) && $pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() !== false) {
         $existingRes = ExistingFindingsSeeder::seedFromJson($pdo, $existingFixture);
     }
+    $v3Res = null;
+    $v3Fixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'v3_deliverables_seed.json.gz';
+    if (is_file($v3Fixture) && $pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {
+        $v3Res = \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, $v3Fixture);
+    }
     echo json_encode([
         'env' => $env,
         'institutes' => $res['institutes'],
         'officers' => $res['officers'],
         'pic_mappings' => $res['pic_mappings'],
         'existing_findings' => $existingRes,
+        'v3_deliverables' => $v3Res,
         'bootstrap_login_id' => $res['bootstrap_login_id'],
         'bootstrap_activate_url' => $res['bootstrap_token'] !== null ? '/activate?token=' . $res['bootstrap_token'] : null,
     ], JSON_PRETTY_PRINT) . "\n";

@@ -14,6 +14,7 @@ $allFiles = Get-ChildItem -Path $portalRoot -Recurse -File | Where-Object {
     $rel = $_.FullName.Substring($portalRoot.Length + 1).Replace('\', '/')
     $isIgnored = (
         $rel -like '.git/*' -or
+        $rel -like '.stitch/*' -or
         $rel -like 'var/*' -or
         $rel -eq '.env' -or
         $rel -eq '.env.local' -or
@@ -65,7 +66,7 @@ from auditor import audit_file
 
 portal_root = Path(r'$portalRoot')
 excluded_names = {'.env', '.env.local', '.env.dev', '.env.test'}
-excluded_dirs = {'.git', 'var', '__pycache__'}
+excluded_dirs = {'.git', '.stitch', 'var', '__pycache__'}
 findings_all = []
 checked = 0
 for p in sorted(portal_root.rglob('*')):

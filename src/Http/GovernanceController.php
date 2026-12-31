@@ -5,9 +5,11 @@ namespace App\Http;
 
 use App\Domain\ApplicationIntakeService;
 use App\Domain\ComplianceRollupService;
+use App\Domain\GDriveSyncService;
 use App\Domain\InstitutionGovernanceService;
 use App\Domain\RosterRepository;
 use App\Security\HttpGuard;
+use PDO;
 use Throwable;
 
 final class GovernanceController
@@ -16,7 +18,9 @@ final class GovernanceController
         private readonly InstitutionGovernanceService $gov,
         private readonly ApplicationIntakeService $intake,
         private readonly RosterRepository $roster,
-        private readonly ?ComplianceRollupService $rollup = null
+        private readonly ?ComplianceRollupService $rollup = null,
+        private readonly ?PDO $pdo = null,
+        private readonly ?GDriveSyncService $gdrive = null
     ) {
     }
 
@@ -46,69 +50,143 @@ final class GovernanceController
         $q = $firstAppId > 0 ? '?application_id=' . $firstAppId : '';
 
         $blockerBadge = $readiness['ready']
-            ? '<span class="badge badge-ok">Ready (0 Blockers)</span>'
-            : '<span class="badge badge-err">Action Needed (' . count($readiness['blockers']) . ' Blockers)</span>';
+            ? '<span class="badge-ok">Ready (0 Blockers)</span>'
+            : '<span class="badge-err">Action Needed (' . count($readiness['blockers']) . ' Blockers)</span>';
 
         $guide = LayoutView::screenGuide(
-            'Compliance Journey Home',
-            'Follow Steps 1 to 7 below in order, or click any step for your assigned committee task.',
-            $readiness['ready'] ? ($firstAppId > 0 ? 'Continue to Step 3: CHED Checklist' : 'Start Step 2: Add a Program') : 'Start Step 1: School Permits',
-            $readiness['ready'] ? ($firstAppId > 0 ? '/instrument' . $q : '/applications') : '/institution'
+            'Sprint Command Center (CHED-NCR Ref. 2026-11-16684)',
+            'Track all 140 LTR deliverables toward the January 9, 2027 internal gate and January 27, 2027 CHED hard stop, monitor Two-Folder parity (For Review vs. Finalized PDF), and clear quarantined hygiene defects.',
+            'Open 140-Deliverable Workbench',
+            '/workbench'
         );
 
-        $stepsHtml = '<div class="card"><h2>Step-by-Step Case Guide</h2>'
-            . '<div class="step-row"><div><strong>Step 1: Verify School Permits &amp; President Signatory</strong><br><span class="muted">Confirm SEC registration, lease/title, occupancy permit, and authorized signatory.</span></div><div>' . $blockerBadge . ' <a class="btn btn-sm" href="/institution">Open Step 1</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 2: Register Program Applications &amp; CHED Fees</strong><br><span class="muted">Add or review BSCS, BSEMC, and BSIS programs and Official Receipts.</span></div><div><span class="badge badge-neutral">' . count($apps) . ' Program(s)</span> <a class="btn btn-sm" href="/applications">Open Step 2</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 3: Complete CHED Evaluation Checklist (Part I &amp; II)</strong><br><span class="muted">Link Google Drive evidence and mark each CHED requirement as Complied or Needs Fix.</span></div><div><a class="btn btn-sm" href="/instrument' . LayoutView::e($q) . '">Open Step 3</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 4: Check Faculty, Curriculum &amp; Library Numbers</strong><br><span class="muted">Verify Dean/Chair qualifications, faculty ratios, 24u/30h loads, and CMO 22 library counts.</span></div><div><a class="btn btn-sm" href="/calculators' . LayoutView::e($q) . '">Open Step 4</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 5: Generate &amp; Audit Controlled Files</strong><br><span class="muted">Create official ACTS letterhead/manual files, run hygiene checks, and lock final PDFs.</span></div><div><a class="btn btn-sm" href="/vault">Open Step 5</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 6: Run 5-Gate Committee Approvals &amp; BOT Batch</strong><br><span class="muted">Route documents for independent review without self-review conflicts.</span></div><div><a class="btn btn-sm" href="/workflow' . LayoutView::e($q) . '">Open Step 6</a></div></div>'
-            . '<div class="step-row"><div><strong>Step 7: Fix CHED Findings &amp; Export Resubmission Packet</strong><br><span class="muted">Track per-person checklists, run Mock Walkthrough, and sign Gate C before export.</span></div><div><a class="btn btn-sm" href="/capa' . LayoutView::e($q) . '">Open Step 7</a></div></div>'
+        // V3 140-Deliverable & Mirror Telemetry
+        $delivTotal = 0;
+        $delivSigned = 0;
+        $delivFinalized = 0;
+        $delivVerified = 0;
+        $mirrorTotal = 0;
+        $quarantinedCount = 0;
+        $legacyDocCount = 0;
+        $picRowsHtml = '';
+
+        if ($this->pdo !== null && $this->pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {
+            $counts = $this->pdo->query(
+                "SELECT COUNT(*) AS total,
+                        SUM(CASE WHEN stage IN ('SIGNED','GDRIVE','COMMITTEE_VERIFIED') THEN 1 ELSE 0 END) AS signed_cnt,
+                        SUM(CASE WHEN stage IN ('GDRIVE','COMMITTEE_VERIFIED') THEN 1 ELSE 0 END) AS gdrive_cnt,
+                        SUM(CASE WHEN stage = 'COMMITTEE_VERIFIED' THEN 1 ELSE 0 END) AS verified_cnt
+                 FROM v3_deliverables"
+            )->fetch();
+            $delivTotal = (int) ($counts['total'] ?? 0);
+            $delivSigned = (int) ($counts['signed_cnt'] ?? 0);
+            $delivFinalized = (int) ($counts['gdrive_cnt'] ?? 0);
+            $delivVerified = (int) ($counts['verified_cnt'] ?? 0);
+
+            $mCounts = $this->pdo->query(
+                "SELECT COUNT(*) AS total,
+                        SUM(CASE WHEN hygiene_status = 'QUARANTINED' THEN 1 ELSE 0 END) AS q_cnt,
+                        SUM(CASE WHEN hygiene_status = 'LEGACY_DOC_WARNING' THEN 1 ELSE 0 END) AS doc_cnt
+                 FROM v3_mirror_files"
+            )->fetch();
+            $mirrorTotal = (int) ($mCounts['total'] ?? 0);
+            $quarantinedCount = (int) ($mCounts['q_cnt'] ?? 0);
+            $legacyDocCount = (int) ($mCounts['doc_cnt'] ?? 0);
+
+            $picRows = $this->pdo->query(
+                "SELECT d.ltr_code, o.full_name, o.institutional_title,
+                        COUNT(*) AS total_items,
+                        SUM(CASE WHEN d.stage IN ('GDRIVE','COMMITTEE_VERIFIED') THEN 1 ELSE 0 END) AS finalized_items,
+                        SUM(CASE WHEN d.stage = 'COMMITTEE_VERIFIED' THEN 1 ELSE 0 END) AS verified_items
+                 FROM v3_deliverables d
+                 INNER JOIN officers o ON o.officer_id = d.lead_officer_id
+                 GROUP BY d.ltr_code, o.full_name, o.institutional_title
+                 ORDER BY d.ltr_code"
+            )->fetchAll();
+            foreach ($picRows as $pr) {
+                $tot = max(1, (int) $pr['total_items']);
+                $fin = (int) $pr['finalized_items'];
+                $ver = (int) $pr['verified_items'];
+                $pct = round(($fin / $tot) * 100, 1);
+                $picRowsHtml .= '<tr>'
+                    . '<td><code>' . LayoutView::e((string) $pr['ltr_code']) . '</code></td>'
+                    . '<td><strong>' . LayoutView::e((string) $pr['full_name']) . '</strong><br><span class="muted">' . LayoutView::e((string) $pr['institutional_title']) . '</span></td>'
+                    . '<td>' . $fin . ' / ' . (int) $pr['total_items'] . ' Finalized (' . $ver . ' Verified)<div class="v3-progress"><div class="v3-progress-fill" style="width:' . $pct . '%"></div></div></td>'
+                    . '<td><a class="btn btn-sm" href="/workbench?ltr=' . urlencode((string) $pr['ltr_code']) . '">Open Queue</a></td>'
+                    . '</tr>';
+            }
+        }
+
+        $parityPct = $delivTotal > 0 ? round(($delivFinalized / $delivTotal) * 100, 1) : 0.0;
+        $driveHealth = $this->gdrive !== null ? $this->gdrive->getHealthStatus() : [
+            'configured' => false, 'last_sync_status' => 'NEVER_RUN', 'last_sync_finished_at' => null,
+            'synced_files_count' => 0, 'conflicts_count' => 0, 'last_error_message' => '',
+        ];
+        $csrf = LayoutView::e((string) $session['csrf_token']);
+
+        $jan9Days = max(0, (int) floor((strtotime('2027-01-09 23:59:59 UTC') - time()) / 86400));
+        $jan27Days = max(0, (int) floor((strtotime('2027-01-27 23:59:59 UTC') - time()) / 86400));
+
+        $kpiHtml = '<div class="grid-4 mb-3">'
+            . '<div class="kpi-tile"><div class="kpi-label">Jan 9 Internal Gate</div><div class="kpi-value">' . $jan9Days . ' Days</div><div class="muted">' . $delivFinalized . ' / ' . $delivTotal . ' Finalized PDF (' . $delivSigned . ' Signed)</div></div>'
+            . '<div class="kpi-tile"><div class="kpi-label">Jan 27 CHED Hard Stop</div><div class="kpi-value">' . $jan27Days . ' Days</div><div class="muted">' . $delivVerified . ' / ' . $delivTotal . ' Committee Verified</div></div>'
+            . '<div class="kpi-tile"><div class="kpi-label">Two-Folder Parity (For Review &rarr; Finalized)</div><div class="kpi-value">' . $parityPct . '%</div><div class="v3-progress"><div class="v3-progress-fill" style="width:' . $parityPct . '%"></div></div></div>'
+            . '<div class="kpi-tile"><div class="kpi-label">1,523-File Hygiene Quarantine</div><div class="kpi-value"><span class="badge-err">' . $quarantinedCount . ' Blocked</span> <span class="badge-warn">' . $legacyDocCount . ' .doc</span></div><div class="muted">' . $mirrorTotal . ' indexed &bull; <a href="/workbench?tab=quarantine">Resolve Quarantine</a></div></div>'
             . '</div>';
 
+        $driveBadge = $driveHealth['configured']
+            ? ($driveHealth['last_sync_status'] === 'OK' ? '<span class="badge-ok">Drive Connected</span>' : '<span class="badge-warn">' . LayoutView::e($driveHealth['last_sync_status']) . '</span>')
+            : '<span class="badge-warn">Awaiting Service Account Config</span>';
+        $driveCard = '<div class="card"><h2>Google Drive Two-Way Sync &amp; 2-Folder Health</h2>'
+            . '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">'
+            . '<div>' . $driveBadge . ' &bull; Last Sync: <strong>' . LayoutView::e((string) ($driveHealth['last_sync_finished_at'] ?? 'Not synced yet')) . '</strong> &bull; Synced: ' . $driveHealth['synced_files_count'] . ' &bull; Conflicts: ' . $driveHealth['conflicts_count']
+            . ($driveHealth['last_error_message'] !== '' ? '<div class="alert alert-err mt-2">' . LayoutView::e($driveHealth['last_error_message']) . '</div>' : '')
+            . '</div>'
+            . '<div class="d-flex gap-2 flex-wrap">'
+            . '<form method="post" action="/workbench/sync-drive" class="inline-form"><input type="hidden" name="_csrf" value="' . $csrf . '"><button type="submit" class="btn btn-sm">Sync Drive Now</button></form>'
+            . '<a class="btn btn-secondary btn-sm" href="/workbench?tab=quarantine">Open Quarantine Queue</a>'
+            . '</div></div></div>';
+
         $portfolios = $this->rollup !== null ? $this->rollup->listPortfolioRollups() : [];
-        $avgPct = 0.0;
-        $openCapa = 0;
         $progRows = '';
         foreach ($portfolios as $p) {
-            $avgPct += (float) $p['overall_pct'];
-            $openCapa += ((int) $p['areas']['capa_remediation']['total'] - (int) $p['areas']['capa_remediation']['complied']);
             $aid = (int) $p['application_id'];
             $pctVal = (float) $p['overall_pct'];
             $a = $p['areas'];
+            $permitsCleared = (int) $a['statutory_blockers']['complied'];
+            $permitsTotal = (int) $a['statutory_blockers']['total'];
             $progRows .= '<tr>'
                 . '<td><strong>' . LayoutView::e((string) $p['program_code']) . '</strong><br><span class="muted">' . LayoutView::e((string) $p['program_title']) . '</span></td>'
-                . '<td><span class="badge badge-neutral">' . LayoutView::e((string) $p['stage']) . '</span></td>'
-                . '<td><strong>' . $pctVal . '%</strong><br><progress class="w-100" value="' . $pctVal . '" max="100"></progress></td>'
+                . '<td><span class="badge-neutral">' . LayoutView::e((string) $p['stage']) . '</span></td>'
+                . '<td><strong>' . $pctVal . '%</strong><div class="v3-progress"><div class="v3-progress-fill" style="width:' . $pctVal . '%"></div></div></td>'
                 . '<td>'
-                . '<span class="badge badge-neutral">Blockers ' . $a['statutory_blockers']['pct'] . '%</span> '
-                . '<span class="badge badge-neutral">Part I ' . $a['part_1_general']['pct'] . '%</span> '
-                . '<span class="badge badge-neutral">Part II ' . $a['part_2_program']['pct'] . '%</span> '
-                . '<span class="badge badge-neutral">CAPA ' . $a['capa_remediation']['pct'] . '%</span>'
+                . '<span class="badge-warn">Permits Cleared ' . $permitsCleared . '/' . $permitsTotal . '</span> '
+                . '<span class="badge-neutral">Part I ' . $a['part_1_general']['pct'] . '%</span> '
+                . '<span class="badge-neutral">Part II ' . $a['part_2_program']['pct'] . '%</span> '
+                . '<span class="badge-neutral">CAPA ' . $a['capa_remediation']['pct'] . '%</span>'
                 . '</td>'
-                . '<td>'
-                . '<a class="btn btn-sm" href="/instrument?application_id=' . $aid . '">Evaluation Grid</a> '
-                . '<a class="btn btn-secondary btn-sm" href="/capa?application_id=' . $aid . '">CAPA</a>'
-                . '</td></tr>';
+                . '<td><a class="btn btn-sm" href="/instrument?application_id=' . $aid . '">Checklist &amp; Numbers</a></td>'
+                . '</tr>';
         }
-        if ($portfolios !== []) {
-            $avgPct = round($avgPct / count($portfolios), 1);
-        }
-
-        $kpiHtml = '<div class="grid-3 mb-3">'
-            . '<div class="kpi-tile"><div class="kpi-label">Active GP / GR Programs</div><div class="kpi-value">' . count($apps) . '</div><div class="muted">' . $activeCount . ' Active Officers</div></div>'
-            . '<div class="kpi-tile"><div class="kpi-label">Portfolio Readiness Average</div><div class="kpi-value">' . $avgPct . '%</div><div class="muted">' . $openCapa . ' Open CAPA Findings</div></div>'
-            . '<div class="kpi-tile"><div class="kpi-label">Institutional Permits</div><div class="kpi-value">' . $blockerBadge . '</div><div><a href="/institution">Review Permits &amp; Signatory</a></div></div>'
-            . '</div>';
 
         $tableHtml = $progRows !== ''
-            ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Program</th><th>Stage</th><th>Overall %</th><th>Per-Area Compliance %</th><th>Actions</th></tr></thead><tbody>' . $progRows . '</tbody></table></div>'
-            : '<div class="alert alert-warn">No program applications yet. <a href="/applications">Create a Program Application</a> to begin tracking.</div>';
+            ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th scope="col">Program</th><th scope="col">Stage</th><th scope="col">Overall %</th><th scope="col">Per-Area Readiness</th><th scope="col">Actions</th></tr></thead><tbody>' . $progRows . '</tbody></table></div>'
+            : '<div class="alert alert-warn">No program applications yet. <a href="/institution">Review Permits &amp; Programs</a>.</div>';
 
-        $body = '<div class="card"><h1>GP &amp; GR Compliance Progress Dashboard</h1>'
-            . '<p class="muted">Live item-weighted compliance across all active Government Permit (GP) and Government Recognition (GR) applications.</p>'
-            . $kpiHtml . $tableHtml . '</div>';
-        return LayoutView::render('GP / GR Dashboard', $body, $session);
+        $picSection = $picRowsHtml !== ''
+            ? '<div class="card"><h2>12-PIC Granular Deliverable Progress (ACTS-2026-LTR-001 to LTR-012)</h2>'
+              . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th scope="col">Directive</th><th scope="col">Accountable PIC</th><th scope="col">Finalized PDF Progress</th><th scope="col">Action</th></tr></thead><tbody>' . $picRowsHtml . '</tbody></table></div></div>'
+            : '';
+
+        $body = $guide
+            . '<div class="alert alert-warn d-flex justify-content-between align-items-center flex-wrap gap-2">'
+            . '<div><strong>Statutory Permits &amp; Fees Pre-Flight:</strong> ' . $blockerBadge . ' &bull; ' . $holdCount . ' Program(s) on Payment Gate Hold &bull; ' . $activeCount . ' Active Officers</div>'
+            . '<a class="btn btn-sm" href="/institution">Resolve Permits &amp; Fees &rarr;</a></div>'
+            . $kpiHtml
+            . $driveCard
+            . '<div class="card"><h2>Program Readiness (BSCS, BSEMC, BSIS)</h2>' . $tableHtml . '</div>'
+            . $picSection;
+        return LayoutView::render('Sprint Command Center', $body, $session);
     }
 
     /**
@@ -132,8 +210,8 @@ final class GovernanceController
         $permitRows = '';
         foreach ($permits as $p) {
             $badge = $p['status'] === 'VERIFIED'
-                ? '<span class="badge badge-ok">VERIFIED</span>'
-                : '<span class="badge badge-err">STATUTORY_BLOCKER</span>';
+                ? '<span class="badge-ok">Verified</span>'
+                : '<span class="badge-err">Blocker — Action Required</span>';
             $permitRows .= '<tr><td><strong>' . LayoutView::e((string) $p['permit_type']) . '</strong></td>'
                 . '<td>' . LayoutView::e((string) $p['reference_no']) . '</td>'
                 . '<td>' . ((int) $p['is_provisional'] === 1 ? 'Provisional (Blocked)' : 'Official') . '</td>'

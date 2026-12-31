@@ -1,0 +1,91 @@
+CREATE TABLE IF NOT EXISTS v3_deliverables (
+    deliverable_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deliverable_key VARCHAR(40) NOT NULL,
+    ltr_code VARCHAR(32) NOT NULL,
+    item_code VARCHAR(16) NOT NULL,
+    eval_area VARCHAR(255) NOT NULL,
+    finding_summary TEXT NOT NULL,
+    required_artifact TEXT NOT NULL,
+    doc_code VARCHAR(64) NOT NULL,
+    eval_citation VARCHAR(255) NOT NULL,
+    program_scope VARCHAR(64) NOT NULL,
+    lead_officer_id BIGINT UNSIGNED NOT NULL,
+    joint_role_hint VARCHAR(160) NOT NULL DEFAULT '',
+    target_gate_date DATE NOT NULL,
+    stage ENUM('DRAFT', 'SIGNED', 'GDRIVE', 'COMMITTEE_VERIFIED') NOT NULL DEFAULT 'DRAFT',
+    for_review_url VARCHAR(512) NOT NULL DEFAULT '',
+    for_review_drive_id VARCHAR(128) NOT NULL DEFAULT '',
+    finalized_url VARCHAR(512) NOT NULL DEFAULT '',
+    finalized_drive_id VARCHAR(128) NOT NULL DEFAULT '',
+    lead_signed_at DATETIME NULL,
+    joint_signed_at DATETIME NULL,
+    wet_signed_physical TINYINT(1) NOT NULL DEFAULT 0,
+    locked_pdf_verified TINYINT(1) NOT NULL DEFAULT 0,
+    sync_status ENUM('LOCAL_ONLY', 'SYNCED', 'SYNC_CONFLICT', 'MISSING_IN_DRIVE') NOT NULL DEFAULT 'LOCAL_ONLY',
+    hygiene_gate_status ENUM('PENDING', 'CLEAN', 'BLOCKED', 'WARNING') NOT NULL DEFAULT 'PENDING',
+    current_gate TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    reviewer_officer_id BIGINT UNSIGNED NULL,
+    reviewed_at DATETIME NULL,
+    review_notes VARCHAR(500) NOT NULL DEFAULT '',
+    portal_updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_v3_deliverable_key (deliverable_key),
+    KEY idx_v3_deliv_ltr (ltr_code),
+    KEY idx_v3_deliv_lead (lead_officer_id),
+    KEY idx_v3_deliv_stage (stage, hygiene_gate_status),
+    CONSTRAINT fk_v3_deliv_lead FOREIGN KEY (lead_officer_id) REFERENCES officers (officer_id),
+    CONSTRAINT fk_v3_deliv_rev FOREIGN KEY (reviewer_officer_id) REFERENCES officers (officer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS v3_mirror_files (
+    mirror_file_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    relative_path VARCHAR(512) NOT NULL,
+    path_hash CHAR(64) NOT NULL,
+    top_folder VARCHAR(128) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    ext VARCHAR(16) NOT NULL DEFAULT '',
+    size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    folder_layer ENUM('LEGACY_MIRROR', 'FOR_REVIEW', 'FINALIZED') NOT NULL DEFAULT 'LEGACY_MIRROR',
+    hygiene_status ENUM('CLEAN', 'QUARANTINED', 'LEGACY_DOC_WARNING') NOT NULL DEFAULT 'CLEAN',
+    hygiene_reason VARCHAR(255) NOT NULL DEFAULT '',
+    canonical_master_id BIGINT UNSIGNED NULL,
+    linked_deliverable_key VARCHAR(40) NULL,
+    drive_file_id VARCHAR(128) NOT NULL DEFAULT '',
+    drive_web_url VARCHAR(512) NOT NULL DEFAULT '',
+    drive_md5 VARCHAR(64) NOT NULL DEFAULT '',
+    drive_modified_at DATETIME NULL,
+    viewer_shared TINYINT(1) NOT NULL DEFAULT 0,
+    last_synced_at DATETIME NULL,
+    UNIQUE KEY uq_v3_mirror_hash (path_hash),
+    KEY idx_v3_mirror_hygiene (hygiene_status, folder_layer),
+    KEY idx_v3_mirror_top (top_folder),
+    CONSTRAINT fk_v3_mirror_canon FOREIGN KEY (canonical_master_id) REFERENCES v3_mirror_files (mirror_file_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS v3_rqat_tracker_baselines (
+    program_code VARCHAR(16) NOT NULL PRIMARY KEY,
+    workbook_name VARCHAR(160) NOT NULL,
+    part1_evaluated INT UNSIGNED NOT NULL DEFAULT 0,
+    part1_total INT UNSIGNED NOT NULL DEFAULT 29,
+    part1_complied INT UNSIGNED NOT NULL DEFAULT 0,
+    part1_not_complied INT UNSIGNED NOT NULL DEFAULT 0,
+    part1_mixed INT UNSIGNED NOT NULL DEFAULT 0,
+    part1_rate DECIMAL(5,1) NOT NULL DEFAULT 0.0,
+    template_anomaly VARCHAR(255) NOT NULL DEFAULT '',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS v3_gdrive_sync_state (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    start_page_token VARCHAR(255) NOT NULL DEFAULT '',
+    cached_access_token TEXT NULL,
+    token_expires_at DATETIME NULL,
+    sync_lock_until DATETIME NULL,
+    last_sync_started_at DATETIME NULL,
+    last_sync_finished_at DATETIME NULL,
+    last_sync_status ENUM('NEVER_RUN', 'OK', 'PARTIAL', 'ERROR') NOT NULL DEFAULT 'NEVER_RUN',
+    last_error_message VARCHAR(500) NOT NULL DEFAULT '',
+    synced_files_count INT UNSIGNED NOT NULL DEFAULT 0,
+    conflicts_count INT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO v3_gdrive_sync_state (id, last_sync_status) VALUES (1, 'NEVER_RUN');

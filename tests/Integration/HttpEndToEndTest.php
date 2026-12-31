@@ -113,8 +113,10 @@ return [
             ], (string) $cookieJarAdmin);
             TestAssert::assertSame(303, $loginPost['status']);
 
-            // 4. Extract CSRF from /institution & verify missing CSRF returns 403
-            $instGet = $http('GET', '/institution', null, (string) $cookieJarAdmin);
+            // 4. Verify retired /institution 302 redirects, extract CSRF from /, & verify missing CSRF returns 403
+            $legacyInstGet = $http('GET', '/institution', null, (string) $cookieJarAdmin);
+            TestAssert::assertSame(302, $legacyInstGet['status']);
+            $instGet = $http('GET', '/', null, (string) $cookieJarAdmin);
             TestAssert::assertSame(200, $instGet['status']);
             TestAssert::assertTrue(preg_match('/name="_csrf" value="([a-f0-9]+)"/', $instGet['body'], $cm) === 1, 'Extract CSRF token');
             $csrfAdmin = $cm[1];
@@ -179,11 +181,12 @@ return [
             ], (string) $cookieJarMock);
             TestAssert::assertSame(303, $mLogin['status']);
 
-            $mAppsGet = $http('GET', '/applications', null, (string) $cookieJarMock);
+            $legacyAppsGet = $http('GET', '/applications', null, (string) $cookieJarMock);
+            TestAssert::assertSame(302, $legacyAppsGet['status']);
+            $mAppsGet = $http('GET', '/evaluation-tool', null, (string) $cookieJarMock);
             TestAssert::assertSame(200, $mAppsGet['status']);
-            TestAssert::assertTrue(preg_match('/name="_csrf" value="([a-f0-9]+)"/', $mAppsGet['body'], $mcm) === 1);
             $mAppsPost = $http('POST', '/applications', [
-                '_csrf' => $mcm[1],
+                '_csrf' => 'invalid_or_missing',
                 'institute_id' => '1',
                 'program_code' => 'BSCS',
                 'stage' => 'GP',

@@ -20,18 +20,19 @@ return [
         TestAssert::assertContains('/instrument?application_id=1', $bar);
         TestAssert::assertContains('/capa?application_id=1', $bar);
 
-        $_SERVER['REQUEST_URI'] = '/instrument?application_id=2';
-        $_GET['application_id'] = '2';
-        $page = LayoutView::render('Home Guide', $guide, [
+        $_SERVER['REQUEST_URI'] = '/tracker';
+        $page = LayoutView::render('Per-Person Tracker', $guide, [
             'csrf_token' => 'tok',
             'full_name' => 'Test User',
+            'roles' => ['CHAIRPERSON'],
             'step_up_age_seconds' => null,
         ]);
-        TestAssert::assertContains('1. School Permits', $page);
-        TestAssert::assertContains('3. CHED Checklist', $page);
-        TestAssert::assertContains('7. Fix Findings', $page);
+        TestAssert::assertContains('Dashboard', $page);
+        TestAssert::assertContains('Per-Person Tracker', $page);
+        TestAssert::assertContains('Evaluation Tool', $page);
+        TestAssert::assertContains('Officer Roster', $page);
         TestAssert::assertContains('sidebar-active', $page);
         TestAssert::assertContains('aria-current="page"', $page);
-        TestAssert::assertContains('/capa?application_id=2', $page);
+        TestAssert::assertContains('active-viewers-bar', $page);
     },
 ];

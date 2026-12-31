@@ -463,4 +463,78 @@ final class InstrumentEngineService
             'qa_advisories' => $advisories,
         ];
     }
+
+    /**
+     * Loads active streamlined deliverables & open Steering Committee findings for CHED Instrument export.
+     *
+     * @return array{
+     *   deliverables: list<array<string, mixed>>,
+     *   by_section: array<int, list<array<string, mixed>>>,
+     *   findings_by_section: array<int, list<array<string, mixed>>>
+     * }
+     */
+    public function listStreamlinedExportContext(string $programCode): array
+    {
+        $prog = strtoupper(trim($programCode));
+        $stmt = $this->pdo->prepare(
+            "SELECT m.section_id, d.deliverable_id, d.ltr_code, d.item_code, d.doc_code, d.task_type,
+                    d.required_artifact, d.requirement_description, d.program_scope, d.stage, d.v4_status,
+                    d.for_review_url, d.finalized_url, d.wet_signed_physical,
+                    o.full_name AS lead_name
+             FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id AND d.archived_at IS NULL
+             LEFT JOIN officers o ON o.officer_id = d.lead_officer_id
+             WHERE m.program_code = ?
+             ORDER BY m.section_id ASC, d.deliverable_id ASC"
+        );
+        $stmt->execute([$prog]);
+        $mapped = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $bySection = [];
+        $deliverablesById = [];
+        foreach ($mapped as $row) {
+            $sid = (int) $row['section_id'];
+            $did = (int) $row['deliverable_id'];
+            $bySection[$sid][] = $row;
+            $deliverablesById[$did] = $row;
+        }
+
+        $findingsBySection = [];
+        if ($deliverablesById !== []) {
+            $ids = array_keys($deliverablesById);
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $fStmt = $this->pdo->prepare(
+                "SELECT c.deliverable_id, c.tag, c.body
+                 FROM v4_deliverable_comments c
+                 WHERE c.deliverable_id IN ($in)
+                   AND c.tag IN ('Review Insight', 'Blocker / Issue')
+                   AND c.resolved_at IS NULL
+                 ORDER BY c.created_at DESC, c.comment_id DESC"
+            );
+            $fStmt->execute($ids);
+            $rawFindings = $fStmt->fetchAll(PDO::FETCH_ASSOC);
+            $delivToSecs = [];
+            foreach ($mapped as $row) {
+                $delivToSecs[(int) $row['deliverable_id']][] = (int) $row['section_id'];
+            }
+            $seenPerSec = [];
+            foreach ($rawFindings as $fn) {
+                $did = (int) $fn['deliverable_id'];
+                foreach ($delivToSecs[$did] ?? [] as $sid) {
+                    $dk = $sid . '|' . (string) $fn['tag'] . '|' . strtolower(trim((string) $fn['body']));
+                    if (isset($seenPerSec[$dk])) {
+                        continue;
+                    }
+                    $seenPerSec[$dk] = true;
+                    $findingsBySection[$sid][] = $fn;
+                }
+            }
+        }
+
+        return [
+            'deliverables' => array_values($deliverablesById),
+            'by_section' => $bySection,
+            'findings_by_section' => $findingsBySection,
+        ];
+    }
 }

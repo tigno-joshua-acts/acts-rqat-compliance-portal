@@ -26,17 +26,11 @@ final class RosterAdminController
         $pics = $this->roster->listPicMappings();
         $csrf = LayoutView::e((string) $session['csrf_token']);
 
-        $canAdmin = false;
-        foreach (['MIS_ADMIN', 'CHAIRPERSON', 'SECRETARIAT'] as $r) {
-            if (in_array($r, $session['roles'] ?? [], true)) {
-                $canAdmin = true;
-                break;
-            }
-        }
+        $canAdmin = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
 
         $instHtml = '';
         foreach ($institutes as $inst) {
-            $instHtml .= '<span class="badge badge-neutral">' . LayoutView::e((string) $inst['code']) . ' — ' . LayoutView::e((string) $inst['name']) . '</span> ';
+            $instHtml .= '<span class="badge-acts badge-neutral">' . LayoutView::e((string) $inst['code']) . ' &mdash; ' . LayoutView::e((string) $inst['name']) . '</span> ';
         }
 
         $rowsHtml = '';
@@ -45,37 +39,39 @@ final class RosterAdminController
             $rolesStr = implode(', ', $off['roles']);
             $conflictsStr = $off['dual_hat_conflict_keys'] !== [] ? implode(', ', $off['dual_hat_conflict_keys']) : 'None';
             $statusBadge = $off['is_active']
-                ? ($off['credential_enabled'] ? '<span class="badge badge-ok">Active</span>' : '<span class="badge badge-warn">Pending Activation</span>')
-                : '<span class="badge badge-err">Deactivated</span>';
+                ? ($off['credential_enabled'] ? '<span class="badge-acts badge-ok">Active</span>' : '<span class="badge-acts badge-warn">Pending Activation</span>')
+                : '<span class="badge-acts badge-err">Deactivated</span>';
 
             $actionsHtml = '';
             if ($canAdmin && $off['is_active']) {
                 $defaultLogin = (string) ($off['login_id'] ?? '');
-                $actionsHtml = '<form method="post" action="/roster/invite" class="inline-form">'
+                $actionsHtml = '<div class="action-btn-group">'
+                    . '<form method="post" action="/roster/invite" class="inline-form">'
                     . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                     . '<input type="hidden" name="officer_id" value="' . $oid . '">'
-                    . '<input type="text" name="login_id" value="' . LayoutView::e($defaultLogin) . '" placeholder="personal.email@domain.com" required>'
-                    . '<button type="submit" class="btn btn-sm">Issue Invite</button></form> '
+                    . '<input type="text" name="login_id" value="' . LayoutView::e($defaultLogin) . '" placeholder="personal.email@domain.com" required class="roster-login-input">'
+                    . '<button type="submit" class="btn-acts btn-acts-primary btn-acts-sm">Issue Invite</button></form>'
                     . ($off['credential_enabled']
                         ? '<form method="post" action="/roster/reset-code" class="inline-form">'
                         . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                         . '<input type="hidden" name="officer_id" value="' . $oid . '">'
                         . '<input type="hidden" name="login_id" value="' . LayoutView::e($defaultLogin) . '">'
-                        . '<button type="submit" class="btn btn-secondary btn-sm">15m Reset Code</button></form> '
+                        . '<button type="submit" class="btn-acts btn-acts-outline btn-acts-sm">15m Reset Code</button></form>'
                         : '')
                     . ($oid !== (int) $session['officer_id']
                         ? '<form method="post" action="/roster/deactivate" class="inline-form">'
                         . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                         . '<input type="hidden" name="officer_id" value="' . $oid . '">'
-                        . '<button type="submit" class="btn btn-danger btn-sm">Deactivate</button></form>'
-                        : '');
+                        . '<button type="submit" class="btn-acts btn-acts-outline btn-acts-sm btn-acts-danger-outline">Deactivate</button></form>'
+                        : '')
+                    . '</div>';
             }
 
-            $rowsHtml .= '<tr><td><strong>' . LayoutView::e((string) $off['full_name']) . '</strong><br><span class="muted">'
-                . LayoutView::e((string) $off['institutional_title']) . '</span></td>'
-                . '<td>' . LayoutView::e((string) ($off['institute_code'] ?? 'Institutional')) . '</td>'
+            $statusTxt = $off['is_active'] ? ($off['credential_enabled'] ? 'Active' : 'Pending') : 'Deactivated';
+            $rowsHtml .= '<tr data-roster-row="1" data-role="' . LayoutView::e(strtolower($rolesStr)) . '" data-status="' . LayoutView::e(strtolower($statusTxt)) . '"><td>' . LayoutView::personChip((string) $off['full_name'], (string) $off['institutional_title']) . '</td>'
+                . '<td><span class="badge-acts badge-info">' . LayoutView::e((string) ($off['institute_code'] ?? 'Institutional')) . '</span></td>'
                 . '<td>' . LayoutView::e($rolesStr) . '</td>'
-                . '<td><code>' . LayoutView::e($conflictsStr) . '</code></td>'
+                . '<td><span class="mono-code">' . LayoutView::e($conflictsStr) . '</span></td>'
                 . '<td>' . $statusBadge . '</td>'
                 . '<td>' . $actionsHtml . '</td></tr>';
         }
@@ -83,27 +79,47 @@ final class RosterAdminController
         $picHtml = '';
         foreach ($pics as $p) {
             $areas = implode('; ', $p['assigned_areas']);
-            $picHtml .= '<tr><td><code>' . LayoutView::e((string) $p['pic_code']) . '</code></td>'
-                . '<td>' . LayoutView::e((string) $p['full_name']) . '</td>'
-                . '<td><code>' . LayoutView::e((string) $p['letter_ref']) . '</code></td>'
+            $picHtml .= '<tr><td><span class="mono-code">' . LayoutView::e((string) $p['pic_code']) . '</span></td>'
+                . '<td>' . LayoutView::personChip((string) $p['full_name']) . '</td>'
+                . '<td><span class="mono-code">' . LayoutView::e((string) $p['letter_ref']) . '</span></td>'
                 . '<td>' . LayoutView::e($areas) . '</td></tr>';
         }
 
-        $body = $bannerHtml
-            . LayoutView::screenGuide(
-                'Committee Roster & Officer Accounts',
-                'View the 12 PIC deliverable assignments, dual-hat conflict protections, and issue zero-email activation or reset codes.',
-                'Next Step: School Permits',
-                '/institution'
-            )
-            . '<div class="card"><h1>Committee Roster, Dual-Hat Matrix &amp; Accounts</h1><p>' . $instHtml . '</p>'
-            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Officer</th><th>Institute</th><th>Roles</th><th>Dual-Hat Keys</th><th>Status</th><th>Zero-Email Admin (Step-Up)</th></tr></thead>'
-            . '<tbody>' . $rowsHtml . '</tbody></table></div></div>'
-            . '<div class="card"><h2>12 Institutional PIC Deliverable Mappings</h2>'
-            . '<div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>PIC Code</th><th>Officer</th><th>Directive Ref</th><th>Assigned Part I / Part II Deliverables</th></tr></thead>'
-            . '<tbody>' . $picHtml . '</tbody></table></div></div>';
+        $pageHeader = '<div class="page-header">'
+            . '<div><h1>Officer Roster</h1>'
+            . '<p class="page-subtitle">Manage committee roles, Active/Inactive access, dual-hat conflict protections, and zero-email invites or 2FA resets.</p></div>'
+            . '<div class="header-actions">'
+            . '<span class="badge-acts badge-info">' . count($officers) . ' Assigned Officers</span>'
+            . '<span class="badge-acts badge-ok">&#10003; Saved</span>'
+            . '</div></div>';
 
-        return LayoutView::render('Roster & Accounts', $body, $session);
+        $guide = LayoutView::v4GuideBanner(
+            'Manage who has access to the portal, their committee role, and their LTR checklist code.',
+            'View dual-hat protections, issue 48h activation links, generate 15m reset codes, or deactivate accounts.',
+            '1. Review officer row • 2. Verify Step-Up if prompted • 3. Issue invite or reset code.'
+        );
+
+        $rosterToolbar = '<div class="roster-toolbar">'
+            . '<div class="roster-filters">'
+            . '<div class="roster-field"><label for="rf-status">Status</label><select id="rf-status"><option value="">All</option><option value="active">Active</option><option value="pending">Pending Activation</option><option value="deactivated">Deactivated</option></select></div>'
+            . '<div class="roster-field"><label for="rf-search">Search Officer</label><input id="rf-search" type="search" placeholder="Name, title, or dual-hat key..."></div>'
+            . '</div>'
+            . '<div>' . $instHtml . '</div></div>';
+
+        $body = $bannerHtml
+            . $pageHeader
+            . $guide
+            . $rosterToolbar
+            . '<section class="panel-card" aria-label="Officer Roster Table">'
+            . '<div class="panel-header"><h2>Committee Roster &amp; Officer Accounts</h2></div>'
+            . '<div class="table-responsive-wrap"><table id="roster-table" class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Institute</th><th scope="col">Roles</th><th scope="col">Dual-Hat Keys</th><th scope="col">Status</th><th scope="col">Account Actions (Step-Up)</th></tr></thead>'
+            . '<tbody>' . $rowsHtml . '</tbody></table></div></section>'
+            . '<section class="panel-card" aria-label="12 Institutional PIC Deliverable Mappings">'
+            . '<div class="panel-header"><h2>12 Institutional PIC Deliverable Mappings</h2></div>'
+            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">PIC Code</th><th scope="col">Officer</th><th scope="col">Directive Ref</th><th scope="col">Assigned Part I / Part II Deliverables</th></tr></thead>'
+            . '<tbody>' . $picHtml . '</tbody></table></div></section>';
+
+        return LayoutView::render('Officer Roster', $body, $session);
     }
 
     /**

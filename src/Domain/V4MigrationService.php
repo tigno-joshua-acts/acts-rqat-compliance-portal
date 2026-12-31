@@ -1,0 +1,492 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Domain;
+
+use PDO;
+
+/**
+ * Idempotent V4 backfill for SB-01..SB-07 sections, v4_status,
+ * v4_deliverable_criteria_map, and application_instrument_rows rollups.
+ */
+final class V4MigrationService
+{
+    private const STATUTORY_BLOCKERS = [
+        ['SB-01', 11, 'SEC Corporate Registration & Amended Articles (ACTS Colleges, Est. 2008)', 'SEC Certificate + Amended Articles of Incorporation'],
+        ['SB-02', 12, 'Transfer Certificate of Title (TCT) or Long-Term Lease Contract', 'Notarized Lease / TCT covering AY 2027-2028'],
+        ['SB-03', 13, 'Occupancy Permit, BFP Fire Safety & Sanitary Permits', 'Valid LGU Occupancy, FSIC, and Sanitary Permits'],
+        ['SB-04', 14, 'Board of Trustees Resolution & Notarized Application Affidavit', 'Signed BOT Resolution + Notarized Application'],
+        ['SB-05', 15, 'Audited Financial Statements & Tuition/Fee Schedule', 'Latest Audited FS + Proposed Fee Schedule'],
+        ['SB-06', 16, 'CHED-NCR Initial Permit Filing Fee Official Receipt', 'CHED Cashier Official Receipt'],
+        ['SB-07', 17, 'Zero Institutional/External Template Leaks & Finalized PDF Integrity', 'Clean PDFs free of non-ACTS references'],
+    ];
+
+    public function __construct(private readonly PDO $pdo)
+    {
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function backfill(): array
+    {
+        $sbCount = $this->ensureStatutoryBlockerSections();
+        $rowSeedCount = $this->ensureAllInstrumentRowsExist();
+        $statusCount = $this->backfillDeliverableStatuses();
+        $taskTypeCount = $this->backfillTaskTypes();
+        $mappedCount = $this->backfillCriteriaMap();
+        $rollupCount = $this->recalculateAllMappedCriteria();
+        $insightCount = $this->seedInitialInsights();
+
+        return [
+            'sb_sections' => $sbCount,
+            'instrument_rows_ensured' => $rowSeedCount,
+            'statuses_updated' => $statusCount,
+            'task_types_updated' => $taskTypeCount,
+            'mapped_links' => $mappedCount,
+            'criteria_recalculated' => $rollupCount,
+            'insights_seeded' => $insightCount,
+            'descriptions_seeded' => $this->seedRequirementDescriptions(),
+        ];
+    }
+
+    private function ensureAllInstrumentRowsExist(): int
+    {
+        $sql = "INSERT IGNORE INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated)
+                SELECT a.application_id, s.section_id, 'PENDING', 'NONE', 0
+                FROM applications a
+                CROSS JOIN instrument_sections s
+                WHERE a.program_code IN ('BSCS', 'BSEMC', 'BSIS')";
+        return $this->pdo->exec($sql) ?: 0;
+    }
+
+    private function ensureStatutoryBlockerSections(): int
+    {
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO instrument_sections
+                (part_type, section_code, section_order, title, governing_basis, pic_code, shared_across_programs, required_evidence_json, thresholds_json)
+             VALUES ('PART_I', ?, ?, ?, ?, NULL, 1, ?, '{}')
+             ON DUPLICATE KEY UPDATE
+                part_type = 'PART_I',
+                section_order = VALUES(section_order),
+                title = VALUES(title),
+                governing_basis = VALUES(governing_basis)"
+        );
+        foreach (self::STATUTORY_BLOCKERS as [$code, $order, $title, $basis]) {
+            $stmt->execute([$code, $order, $title, $basis, json_encode([$basis], JSON_THROW_ON_ERROR)]);
+        }
+        return count(self::STATUTORY_BLOCKERS);
+    }
+
+    private function backfillDeliverableStatuses(): int
+    {
+        $sql = "UPDATE v3_deliverables
+                SET v4_status = CASE
+                    WHEN stage = 'COMMITTEE_VERIFIED' THEN 'Finalized'
+                    WHEN stage IN ('SIGNED', 'GDRIVE') THEN 'For Review'
+                    ELSE 'Not Started'
+                END
+                WHERE v4_status = 'Not Started'
+                  AND stage <> 'DRAFT'";
+        return $this->pdo->exec($sql) ?: 0;
+    }
+
+    private function backfillCriteriaMap(): int
+    {
+        $sections = [];
+        $sharedSections = [];
+        foreach ($this->pdo->query('SELECT section_id, section_code, part_type, shared_across_programs FROM instrument_sections')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $code = (string) $row['section_code'];
+            $sections[$code] = (int) $row['section_id'];
+            if ((string) $row['part_type'] === 'PART_I' || (int) $row['shared_across_programs'] === 1) {
+                $sharedSections[$code] = true;
+            }
+        }
+        if ($sections === []) {
+            return 0;
+        }
+
+        $deliverables = $this->pdo->query(
+            'SELECT d.deliverable_id, d.eval_area, d.eval_citation, d.required_artifact, d.finding_summary, d.program_scope
+             FROM v3_deliverables d
+             LEFT JOIN v4_deliverable_criteria_map m ON m.deliverable_id = d.deliverable_id
+             WHERE m.deliverable_id IS NULL'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $ins = $this->pdo->prepare(
+            'INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)'
+        );
+
+        $inserted = 0;
+        foreach ($deliverables as $d) {
+            $secCodes = $this->resolveSectionCodes($d, $sections);
+            $scopeRaw = strtoupper(trim((string) ($d['program_scope'] ?? '')));
+            $scopedProgs = $this->expandPrograms($scopeRaw);
+            $isSharedScope = ($scopeRaw === '' || $scopeRaw === 'ALL' || str_contains($scopeRaw, 'INSTITUTIONAL'));
+            foreach ($secCodes as $secCode) {
+                if (!isset($sections[$secCode])) {
+                    continue;
+                }
+                $secId = $sections[$secCode];
+                $targetProgs = ($isSharedScope && isset($sharedSections[$secCode])) ? ['BSCS', 'BSEMC', 'BSIS'] : $scopedProgs;
+                foreach ($targetProgs as $prog) {
+                    $ins->execute([(int) $d['deliverable_id'], $prog, $secId]);
+                    $inserted += $ins->rowCount();
+                }
+            }
+        }
+        return $inserted;
+    }
+
+    private function recalculateAllMappedCriteria(): int
+    {
+        $rows = $this->pdo->query(
+            'SELECT DISTINCT program_code, section_id FROM v4_deliverable_criteria_map'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $appIdsByProg = [];
+        foreach ($this->pdo->query("SELECT application_id, program_code FROM applications WHERE program_code IN ('BSCS','BSEMC','BSIS')")->fetchAll(PDO::FETCH_ASSOC) as $app) {
+            $appIdsByProg[(string) $app['program_code']][] = (int) $app['application_id'];
+        }
+
+        $delivStmt = $this->pdo->prepare(
+            'SELECT d.v4_status
+             FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             WHERE m.program_code = ? AND m.section_id = ? AND d.archived_at IS NULL'
+        );
+        $upsertStmt = $this->pdo->prepare(
+            "INSERT INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated)
+             VALUES (?, ?, ?, 'NONE', 1)
+             ON DUPLICATE KEY UPDATE
+                status = VALUES(status),
+                is_auto_calculated = 1"
+        );
+
+        $updated = 0;
+        foreach ($rows as $pair) {
+            $prog = (string) $pair['program_code'];
+            $secId = (int) $pair['section_id'];
+            $delivStmt->execute([$prog, $secId]);
+            $statuses = $delivStmt->fetchAll(PDO::FETCH_COLUMN);
+            if ($statuses === []) {
+                continue;
+            }
+            $allFinal = true;
+            $anyActive = false;
+            foreach ($statuses as $st) {
+                if ($st !== 'Finalized') {
+                    $allFinal = false;
+                }
+                if ($st !== 'Not Started') {
+                    $anyActive = true;
+                }
+            }
+            $targetStatus = $allFinal ? 'COMPLIED' : ($anyActive ? 'IN_PROGRESS' : 'PENDING');
+            foreach ($appIdsByProg[$prog] ?? [] as $appId) {
+                $upsertStmt->execute([$appId, $secId, $targetStatus]);
+                $updated++;
+            }
+        }
+        return $updated;
+    }
+
+    private function backfillTaskTypes(): int
+    {
+        $sql = "UPDATE v3_deliverables
+                SET task_type = 'EXECUTION'
+                WHERE task_type = 'DOCUMENT'
+                  AND v4_status = 'Not Started'
+                  AND (
+                    required_artifact LIKE '%Fire Safety Inspection Certificate%'
+                    OR required_artifact LIKE '%Sanitary Permit%'
+                    OR required_artifact LIKE '%Photo Documentation%'
+                    OR required_artifact LIKE '%Photo Exhibits%'
+                    OR required_artifact LIKE '%Binding Purchase Orders%'
+                    OR eval_area LIKE '%PWD ACCESSIBILITY%'
+                    OR eval_area LIKE '%METADATA%SCRUB%'
+                  )";
+        return $this->pdo->exec($sql) ?: 0;
+    }
+
+    private function seedInitialInsights(): int
+    {
+        $existing = (int) $this->pdo->query('SELECT COUNT(*) FROM v4_deliverable_comments')->fetchColumn();
+        if ($existing > 0) {
+            return 0;
+        }
+        $findings = $this->pdo->query(
+            'SELECT f.finding_code, f.instrument_row_ref, f.rqat_remark, e.ched_reference_no, e.created_by_officer_id
+             FROM capa_findings f
+             INNER JOIN rqat_evaluations e ON e.evaluation_id = f.evaluation_id
+             ORDER BY f.finding_id ASC
+             LIMIT 6'
+        )->fetchAll(PDO::FETCH_ASSOC);
+        if ($findings === []) {
+            return 0;
+        }
+
+        $delivs = $this->pdo->query('SELECT deliverable_id, eval_area, required_artifact FROM v3_deliverables ORDER BY deliverable_id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        if ($delivs === []) {
+            return 0;
+        }
+
+        $ins = $this->pdo->prepare("INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, 'Review Insight', ?)");
+        $count = 0;
+        foreach ($findings as $idx => $f) {
+            $targetDid = (int) $delivs[$idx % count($delivs)]['deliverable_id'];
+            $ref = strtoupper((string) $f['instrument_row_ref']);
+            foreach ($delivs as $d) {
+                $hay = strtoupper((string) $d['eval_area'] . ' ' . (string) $d['required_artifact']);
+                if ((str_contains($ref, 'IPR') && str_contains($hay, 'IPR'))
+                    || (str_contains($ref, 'GPU') && str_contains($hay, 'GPU'))
+                    || (str_contains($ref, 'LIBRARY') && str_contains($hay, 'LIBRAR'))
+                    || (str_contains($ref, 'OBTL') && str_contains($hay, 'OBTL'))
+                    || (str_contains($ref, 'FACULTY') && str_contains($hay, '201 FILES'))) {
+                    $targetDid = (int) $d['deliverable_id'];
+                    break;
+                }
+            }
+            $body = '[' . (string) $f['ched_reference_no'] . ' • Dec 10 RQAT] ' . (string) $f['rqat_remark'];
+            $ins->execute([$targetDid, (int) $f['created_by_officer_id'], substr($body, 0, 1000)]);
+            $count++;
+        }
+        return $count;
+    }
+
+    /**
+     * @param array<string, mixed> $d
+     * @param array<string, int> $sections
+     * @return list<string>
+     */
+    private function resolveSectionCodes(array $d, array $sections): array
+    {
+        $text = strtoupper(
+            (string) ($d['eval_area'] ?? '') . ' ' .
+            (string) ($d['eval_citation'] ?? '') . ' ' .
+            (string) ($d['required_artifact'] ?? '') . ' ' .
+            (string) ($d['finding_summary'] ?? '')
+        );
+
+        $matched = [];
+
+        // Link any matching Statutory Blocker (SB-01..SB-07) in addition to primary Part I/II area
+        $sbRules = [
+            'SB-01' => ['SEC ', 'ARTICLES OF INCORPORATION', 'CORPORATE'],
+            'SB-02' => ['TCT', 'LEASE', 'SITE OWNERSHIP'],
+            'SB-03' => ['OCCUPANCY', 'FSIC', 'FIRE SAFETY', 'SANITARY PERMIT'],
+            'SB-04' => ['BOT RESOLUTION', 'OMNIBUS AFFIDAVIT', 'APPLICATION LETTER'],
+            'SB-05' => ['AUDITED FINANCIAL', 'TOSF', 'TUITION'],
+            'SB-06' => ['FILING FEE', 'SCHOOL BOND', 'OFFICIAL RECEIPT', 'STATUTORY FEE', 'STATUTORY PAYMENTS'],
+            'SB-07' => ['TEMPLATE', 'METADATA-SCRUBBED', 'SCRUB'],
+        ];
+        foreach ($sbRules as $sb => $needles) {
+            if (!isset($sections[$sb])) {
+                continue;
+            }
+            if (str_contains($text, $sb)) {
+                $matched[] = $sb;
+                continue;
+            }
+            foreach ($needles as $needle) {
+                if (str_contains($text, $needle)) {
+                    $matched[] = $sb;
+                    break;
+                }
+            }
+        }
+
+        // Specific rules ordered before broader ones so LABORATORY, IPR_POLICY, PAYMENT, FACULTY_SUPPORT, FEASIBILITY, FACULTY, OBE_ISA, and ADDITIONAL_MATH_REQUIREMENT match cleanly
+        $rules = [
+            'OCCUPANCY_AND_SAFETY_PERMITS' => ['OCCUPANCY', 'BFP', 'FIRE SAFETY', 'SANITARY PERMIT', 'RENEWED LGU'],
+            'SITE_OWNERSHIP' => ['SITE OWNERSHIP', 'TCT', 'CONTRACT OF LEASE'],
+            'FEASIBILITY' => ['FEASIBILITY STUDY', 'MARKET STUDY', 'SHS FEEDER'],
+            'APPLICATION' => ['COMPLIANCE COVER LETTER', 'LETTER OF INTENT', 'APPLICATION LETTER'],
+            'IPR_POLICY' => ['IPR ', 'IPR MANUAL', 'INTELLECTUAL PROPERTY'],
+            'LABORATORY' => ['COMPUTING LABORATORIES', 'GPU LAB', 'WORKSTATION', 'BANDWIDTH', 'LMS', 'LAB MATRIX', 'LABORATORY'],
+            'TUITION_AND_OTHER_FEES' => ['TUITION', 'TOSF', 'AUDITED FINANCIAL'],
+            'PAYMENT' => ['SCHOOL BOND', 'STATUTORY FEE', 'STATUTORY PAYMENTS', 'FILING FEE', 'LIQUIDATION', 'OFFICIAL RECEIPT'],
+            'QUALIFICATIONS_OF_FACULTY' => ['QUALIF', 'MASTER', 'TRANSCRIPT OF RECORDS', 'DIPLOMA', 'PRC', '201 FILE', 'FACULTY COMPOSITION'],
+            'FACULTY' => ['FACULTY MATRI', 'FACULTY QUOTA', 'RESEARCH AGENDA'],
+            'LOAD' => ['TEACHING LOAD', 'LOAD CAP', 'INDIVIDUAL FACULTY LOADING', 'INDIVIDUAL TEACHING LOAD'],
+            'FACULTY_SUPPORT' => ['FACULTY DEVELOPMENT', 'FDP', 'SUPPORT PERSONNEL', 'FACULTY MANUAL', 'CONSULTATION POLICY', 'FACULTY ROOM'],
+            'ADDITIONAL_MATH_REQUIREMENT' => ['ADV. MATH', 'ADDITIONAL MATH', 'CALCULUS', 'DISCRETE MATH'],
+            'THESIS_CAPSTONE_AND_OBE_SYLLABI' => ['OBTL', 'SYLLAB', 'CAPSTONE', 'THESIS'],
+            'PRACTICUM_OJT' => ['OJT', 'PRACTICUM', 'INTERNSHIP', 'IAB'],
+            'CURRICULUM' => ['CURRICULUM BALANCING', 'CURRICULUM', 'PROSPECTUS', 'CHECKLIST', 'CMO 25', 'CMO 15'],
+            'COMPLIANCE_OF_HEIS_OBE_ISA' => ['OBE ASSESSMENT & CQI', 'OBE', 'ISA', 'CQI'],
+            'ESTABLISHMENT' => ['ESTABLISHMENT', 'SEC ', 'ARTICLES OF INCORPORATION', 'CORPORATE', 'BOARD OF TRUSTEES'],
+            'LIBRARY_CMO_22_S2021' => ['LIBRARY', 'LIBRARIAN', 'E-RESOURCE', 'BOOK', 'ANTI-PIRACY', 'PERIODICAL'],
+            'GUIDANCE_AND_SAS_CMO_09_S2013' => ['GUIDANCE', 'SAS', 'CLINIC', 'DPO', 'SAFE SPACES', 'MENTAL HEALTH', 'HANDBOOK', 'CULTURAL', 'NSTP', 'SNED', 'PWD', 'LOUNGE', 'CANTEEN'],
+            'ADMINISTRATION' => ['DEAN', 'PROGRAM HEAD', 'ADMINISTRATION', 'ORGANIZATIONAL'],
+            'OTHER_OPERATIONAL_ASPECTS' => ['ENVIRONMENTAL', 'ZONING', 'OPERATIONAL'],
+        ];
+        foreach ($rules as $code => $needles) {
+            if (!isset($sections[$code])) {
+                continue;
+            }
+            foreach ($needles as $needle) {
+                if (str_contains($text, $needle)) {
+                    $matched[] = $code;
+                    break;
+                }
+            }
+        }
+        if ($matched === []) {
+            $fallback = isset($sections['OTHER_OPERATIONAL_ASPECTS']) ? 'OTHER_OPERATIONAL_ASPECTS' : (array_key_first($sections) ?: null);
+            if ($fallback !== null) {
+                $matched[] = $fallback;
+            }
+        }
+        return array_values(array_unique($matched));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function expandPrograms(string $scope): array
+    {
+        $u = strtoupper(trim($scope));
+        if ($u === '' || str_contains($u, 'INSTITUTIONAL')) {
+            return ['BSCS', 'BSEMC', 'BSIS'];
+        }
+        $progs = array_values(array_filter(['BSCS', 'BSEMC', 'BSIS'], static fn (string $p): bool => str_contains($u, $p)));
+        return $progs !== [] ? $progs : ['BSCS', 'BSEMC', 'BSIS'];
+    }
+
+    private function seedRequirementDescriptions(): int
+    {
+        $byCode = [
+            'INST-DOC-001' => 'Must exhibit notarized FT Dean Appointment/Contract, deloading memo (<=9 contact hrs/wk), outside-employment clearance/permit, CV, CTC Diploma/TOR with SO, and ACTS-HR-FM-001 Ranking Worksheet.',
+            'INST-DOC-002' => 'Must present a duly notarized Omnibus Affidavit executed by the President/Chairman of the Board of Trustees attesting to the completeness, authenticity, and correctness of all submitted GP application documents (MORPHE Sec. 12).',
+            'INST-DOC-003' => 'Must present a signed Letter of Intent addressed to CHED-NCR specifying the exact degree programs, effectivity (AY 2027-2028), and authorized signatory.',
+            'INST-DOC-004' => 'Must exhibit SEC-certified Amended Articles of Incorporation and By-Laws explicitly stating tertiary/higher education as a primary corporate purpose.',
+            'INST-DOC-005' => 'Must present a notarized Corporate Secretary/President Certification confirming the exact street address, building ownership/lease coverage, and authorized use of the Principal Office and Annex Building.',
+            'INST-DOC-006' => 'Must present the official institutional Philosophy, Vision, Mission, Goals, and Objectives (PVMGO) approved by the Board of Trustees.',
+            'INST-DOC-007' => 'Must exhibit the latest SEC-received General Information Sheet (GIS) listing current trustees/officers and proof of SEC filing acceptance.',
+            'INST-DOC-008' => 'Must exhibit the official SEC Certificate of Filing of Amended Articles of Incorporation reflecting the 2022 corporate name change to Asian Christian Technological School and Colleges, Inc.',
+            'INST-DOC-010' => 'Must exhibit a duly notarized and registered Contract of Lease (valid >= 5 years, covering AY 2027-2028 to 2073) explicitly naming ACTS Colleges as lessee and authorizing educational/tertiary school use, or a TCT in the HEI name.',
+            'INST-DOC-013' => 'Must exhibit a current, valid City of Taguig Mayor/Business Permit in the name of ACTS Colleges covering the campus address.',
+            'INST-DOC-014' => 'Must exhibit an official LGU Office of the Building Official (OBO) Certificate of Occupancy classifying the building(s) for Educational/Institutional occupancy (provisional letters not accepted).',
+            'INST-DOC-015' => 'Must present a notarized Corporate Secretary/President Certification confirming the exact street address and authorized tertiary educational use of the Principal Office and Annex Building.',
+            'INST-DOC-016' => 'Must exhibit a current, valid BFP Fire Safety Inspection Certificate (FSIC) for the campus and annex buildings (renew expired May 26, 2026 FSIC prior to submission).',
+            'INST-DOC-017' => 'Must exhibit a current, valid City Health Office Sanitary Permit for the campus and canteen facilities.',
+            'INST-DOC-019' => 'Must exhibit an LGU Zoning/Locational Clearance and site-vicinity certification confirming the campus is free from distractions (cockpits, bars, gambling, markets, funeral parlors) per MORPHE Sec. 17.',
+            'INST-DOC-020' => 'Must exhibit a Board of Trustees Resolution or signed schedule approved by the President/BOT detailing tuition per unit and itemized miscellaneous/laboratory fees for AY 2027-2028.',
+            'INST-DOC-022' => 'Must exhibit a duly signed and notarized Memorandum of Agreement (MOA) with the South Manila Educational Consortium (SMEC) specifying active library resource-sharing, inter-library access, and validity period.',
+            'INST-DOC-023' => 'Must exhibit signed Full-Time Employment Contracts/Appointments, CVs/Bio-Data, and training certificates for all library support personnel (no PRC/Faculty Ranking required).',
+            'INST-DOC-026' => 'Must exhibit a notarized Full-Time Librarian Contract/Appointment, valid PRC Librarian License (#6963, exp. 2028), MLIS/BLIS Diploma & TOR, CV, and 2-year supervisory experience proof.',
+            'INST-DOC-027' => 'Must present the signed institutional policy/charter creating the Library Advisory Committee (LAC), formal appointment papers of members (Dean, Program Chairs, Librarian), and library fee allocation rule.',
+            'INST-DOC-028' => 'Must present an approved Library Manual of Procedures covering face-to-face and online/remote OPAC operations, circulation, cataloging, and disaster preparedness.',
+            'INST-DOC-034' => 'Must exhibit a current Mayor/Business Permit and Sanitary Permit for the campus canteen operator or concessionaire.',
+            'INST-DOC-035' => 'Must exhibit current LGU Health Certificates / food-handler clearances for all campus canteen personnel.',
+            'INST-DOC-036' => 'Must exhibit an Amended Contract of Service explicitly stating fixed term and weekly hours, valid PRC RGC License (#2505, exp. 2029), Diploma/TOR, CV, and 3-year training certificates.',
+            'INST-DOC-038' => 'Must exhibit a current, signed and notarized MOA with a PRC-licensed Dentist / AMMT clinic specifying regular on-campus or referral dental service hours covering class schedules.',
+            'INST-DOC-039' => 'Must exhibit a signed Nurse Appointment/Contract, valid PRC Nurse License, and duty schedule covering 7:00 AM to 9:00 PM classes.',
+            'INST-DOC-040' => 'Must exhibit a signed/notarized Campus Physician Appointment/MOA (with valid PRC license) and an active Emergency Referral MOA with a nearby tertiary hospital.',
+            'INST-DOC-041' => 'Must exhibit a duly notarized Security Services Agency MOA, valid PNP-SOSIA License to Operate, and campus guard deployment roster.',
+            'INST-DOC-042' => 'Must exhibit the signed Institutional PWD/BP 344 Accessibility Policy, ground-floor classroom assignment protocol, and photo exhibits of ramps/tactile/PWD facilities.',
+            'INST-DOC-045' => 'Must exhibit a signed NSTP Coordinator Appointment/Designation paper, CV, and NSTP training credentials.',
+            'INST-DOC-047' => 'Must exhibit signed MOAs/MOUs with host barangays or partner agencies for NSTP CWTS/LTS fieldwork, plus photos of the dedicated NSTP office and signage.',
+            'INST-DOC-049' => 'Must present a BOT-approved Intellectual Property Rights Policy and Manual containing an explicit Open-Source, Creative Commons, and Fair-Use citation clause for student theses, capstones, and instructional materials.',
+            'INST-DOC-055' => 'Must exhibit the official CHED-NCR Cashier Official Receipt for the PHP 8,000 Initial Permit application fee and applicable inspection fee.',
+            'INST-DOC-056' => 'Must exhibit the CHEDRO PHP 100,000 School Bond Official Receipt/Surety Bond or written CHED-NCR endorsement confirming exemption for existing HEIs.',
+            'BSCS-DOC-001' => 'Must exhibit notarized FT Program Chair Appointment/Contract (or notarized commitment letter for GP), deloading memo (<=12 contact hrs/wk), CV, CTC Diploma/TOR with SO, COEs, and ACTS-HR-FM-001.',
+            'BSEMC-DOC-001' => 'Must exhibit BOT Resolution, notarized FT Program Chair Appointment/Contract, deloading memo (<=12 contact hrs/wk), CV, CTC Diploma/TOR with SO, COEs, and ACTS-HR-FM-001.',
+            'BSIS-DOC-001' => 'Must exhibit notarized FT Program Chair Appointment/Contract (or notarized commitment letter for GP), deloading memo (<=12 contact hrs/wk), CV, CTC Diploma/TOR with SO, COEs, and ACTS-HR-FM-001.',
+            'BSCS-DOC-003' => 'Must exhibit per-faculty ACTS-HR-FM-001 Ranking Worksheet, notarized FT/PT Teaching Contract, CV, CTC Diploma/TOR with SO, Industry/PRC certificates, and COEs.',
+            'BSCS-DOC-006' => 'Must exhibit per-faculty ACTS-HR-FM-001 Ranking Worksheet, notarized FT/PT Teaching Contract, CV, CTC Diploma/TOR with SO, Industry/PRC certificates, and COEs.',
+            'BSEMC-DOC-002' => 'Must exhibit per-faculty ACTS-HR-FM-001 Ranking Worksheet, notarized FT/PT Teaching Contract, CV, CTC Diploma/TOR with SO, Industry/PRC certificates, and COEs.',
+            'BSIS-DOC-002' => 'Must exhibit per-faculty ACTS-HR-FM-001 Ranking Worksheet, notarized FT/PT Teaching Contract, CV, CTC Diploma/TOR with SO, Industry/PRC certificates, and COEs.',
+            'BSCS-DOC-007' => 'Must exhibit signed individual faculty load sheets (units, contact hrs, <=4 preps, Dean <=9h, Chair <=12h) and notarized Permits to Teach Outside / Employer Work Clearances for dual-employed/industry faculty.',
+            'BSEMC-DOC-007' => 'Must exhibit signed individual faculty load sheets (units, contact hrs, <=4 preps, Dean <=9h, Chair <=12h) and notarized Permits to Teach Outside / Employer Work Clearances for dual-employed/industry faculty.',
+            'BSIS-DOC-007' => 'Must exhibit signed individual faculty load sheets (units, contact hrs, <=4 preps, Dean <=9h, Chair <=12h) and notarized Permits to Teach Outside / Employer Work Clearances for dual-employed/industry faculty.',
+            'BSEMC-DOC-008' => 'Must exhibit a revised Consultation Hours Memorandum (minimum 4 hrs/week on regular class days), per-faculty schedule matrix, and signed monitoring forms.',
+            'BSIS-DOC-008' => 'Must exhibit a revised Consultation Hours Memorandum (minimum 4 hrs/week on regular class days), per-faculty schedule matrix, and signed monitoring forms.',
+            'BSCS-DOC-008' => 'Must exhibit the unified ACTS-HR-POL-001 Rev. 03 Faculty Ranking Manual (reconciled Instructor I-Professor III scale with complete approval date), 5-yr Computing FDP with peso budget, and faculty lounge photos.',
+            'BSEMC-DOC-010' => 'Must exhibit the unified ACTS-HR-POL-001 Rev. 03 Faculty Ranking Manual (reconciled Instructor I-Professor III scale with complete approval date) and faculty lounge/consultation area photos.',
+            'BSIS-DOC-010' => 'Must exhibit the unified ACTS-HR-POL-001 Rev. 03 Faculty Ranking Manual (reconciled Instructor I-Professor III scale with complete approval date) and faculty lounge/consultation area photos.',
+            'BSCS-DOC-012' => 'Must exhibit the approved Practicum/OJT Manual, hour-alignment policy (162h BSCS), and sample HTE MOA/deployment guidelines.',
+            'BSIS-DOC-013' => 'Must exhibit the approved Practicum/OJT Manual, hour-alignment policy (486h/600h BSIS), and sample HTE MOA/deployment guidelines.',
+            'BSCS-DOC-014' => 'Must exhibit the course-to-PO curriculum map, aligned PILO-PO matrix, program performance indicators/assessment tools/targets, and CQI Manual.',
+            'BSEMC-DOC-015' => 'Must exhibit the course-to-PO curriculum map, aligned PILO-PO matrix, program performance indicators/assessment tools/targets, and CQI Manual.',
+            'BSIS-DOC-015' => 'Must exhibit the course-to-PO curriculum map, aligned PILO-PO matrix, program performance indicators/assessment tools/targets, and CQI Manual.',
+            'INST-DOC-009' => 'Must exhibit scaled Annex Building architectural floor plans showing room dimensions, floor areas (sq. m.), classrooms, laboratories, and emergency exits.',
+            'INST-DOC-011' => 'Must present a formal Description of the Academic Building detailing total lot/floor area (sq. m.), classroom capacities, ventilation, lighting, and tertiary-exclusive spaces.',
+            'INST-DOC-012' => 'Must exhibit scaled Annex Building floor plans aligned with the LGU Certificate of Occupancy and BFP Fire Safety Inspection Certificate.',
+            'INST-DOC-018' => 'Must present the Institutional Feasibility Study and Market Viability Addendum citing official PSA/DOLE/DICT labor demand data, 5-year enrollment projections, competing HEIs, and internal SHS feeder evidence.',
+            'INST-DOC-021' => 'Must present a signed 3-to-5 Year Library Development Plan with an itemized, BOT/President-approved annual acquisition and modernization budget.',
+            'INST-DOC-024' => 'Must exhibit a live, publicly accessible Institutional Library Website with remote Online Public Access Catalog (OPAC) search functionality.',
+            'INST-DOC-025' => 'Must exhibit active subscription contracts, official receipts, and login/access proofs for electronic databases (EBSCO/Gale/ProQuest/Wiley/Libib).',
+            'INST-DOC-029' => 'Must present a consolidated library holdings matrix (>=3,000/5,000 titles, 10% Filipiniana, >=5 recent titles/course <=5 yrs, >=50 periodicals, >=3 professional journals/program) plus signed anti-piracy disposal manifest.',
+            'INST-DOC-030' => 'Must exhibit photos and floor measurements confirming dedicated library seating capacity accommodating at least 5% of total on-site users (CMO No. 22, s. 2021).',
+            'INST-DOC-031' => 'Must exhibit dated photographs showing the institutional Vision, Mission, Goals, and Objectives (VMGO) prominently posted inside the library premises.',
+            'INST-DOC-032' => 'Must present a documented portfolio of Cultural and Arts programs, student talent activities, and photo/video exhibits.',
+            'INST-DOC-033' => 'Must present the official student publication (ACTS Chronicles Vol. 1) and editorial board/adviser documentation.',
+            'INST-DOC-037' => 'Must present a signed inventory of standardized psychological tests, counseling intake forms, and assessment tools maintained by the Guidance Office.',
+            'INST-DOC-043' => 'Must present the Sports Development Program documentation, intramural/athletic schedules, and photo exhibits of courts and sports facilities.',
+            'INST-DOC-044' => 'Must present CHED-aligned, approved modular syllabi for NSTP 1 and NSTP 2 (CWTS/LTS) with 6-unit credit allocation.',
+            'INST-DOC-046' => 'Must exhibit authenticated/CTC Diploma and Transcript of Records (TOR) for the designated NSTP Coordinator (Vincent Buenavidez).',
+            'INST-DOC-048' => 'Must exhibit labeled photo portfolio of physical facilities used exclusively for tertiary programs (school site, classrooms, lecture rooms, and laboratories).',
+            'INST-DOC-050' => 'Must exhibit labeled photo documentation and seating/capacity details of the dedicated Student Lounge & collaborative study area.',
+            'INST-DOC-051' => 'Must exhibit labeled photo documentation of the Faculty Lounge with dedicated space for student academic consultation and faculty workstations.',
+            'INST-DOC-052' => 'Must exhibit labeled photo documentation (and notarized MOA if outsourced) of Campus Sports and Recreational facilities.',
+            'INST-DOC-053' => 'Must exhibit labeled photo documentation of the Campus Canteen and dining area showing clean, adequate student seating.',
+            'INST-DOC-054' => 'Must exhibit labeled photo documentation and equipment inventory of the Audio-Visual Room (AVR).',
+            'INST-TSK-001' => 'Action Task: Conduct campus safety & security walkthrough and capture dated photo exhibits of fire exit signage, PWD ramps, CCTV, and guard post.',
+            'BSCS-DOC-002' => 'Must present a program-specific BSCS Faculty Composition & Qualification Matrix proving >=3 FT faculty, >=40% core/prof units by FT, >=60% CS degree holders, and >=30% FT with graduate CS degrees.',
+            'BSCS-DOC-004' => 'Must present a BSCS-aligned 5-Year Faculty Research Agenda and list of ongoing, completed, presented, and published faculty research (last 5 years) with abstracts/acceptance letters.',
+            'BSCS-DOC-005' => 'Must present a membership matrix and photocopies of active certificates in computing professional organizations (PSITE, PCS, ACM, IEEE) showing role and duration.',
+            'BSCS-DOC-009' => 'Must present the revised BSCS Curriculum & Prerequisite Flowchart incorporating the required 3-unit Pure Mathematics course (Calculus / Linear Algebra) and syllabus.',
+            'BSCS-DOC-010' => 'Must present the BOT-approved Comparative Curriculum Matrix (CHED CMO 25 vs. ACTS), unit breakdown by cluster, program prospectus, and prerequisite flowchart.',
+            'BSCS-DOC-011' => 'Must present signed, OBE-compliant syllabi (OBTLPs) for all 4 years of BSCS (including fixed CS112 Week 18/19), CO-PO mappings, grading rubrics, and Capstone Project framework.',
+            'BSCS-DOC-013' => 'Must present signed Computing Lab hardware/software inventory (1:1 lab ratio, >=1/5 student terminals, >=4 Mbps/500 students), software licenses/FOSS audit, 5-yr Lab Dev Plan, and WiFi/LMS proof.',
+            'BSCS-DOC-015' => 'Must exhibit the official CHED-NCR Cashier Official Receipt for the PHP 15,000 BSCS Initial Permit inspection fee.',
+            'BSEMC-DOC-003' => 'Must present a program-specific BSEMC Faculty Composition & Qualification Matrix proving >=3 FT faculty, >=40% core/prof units by FT, and relevant EMC/industry portfolios (last 2 yrs).',
+            'BSEMC-DOC-004' => 'Must present a BSEMC-aligned 5-Year Faculty Research Agenda (Digital Animation / Game Dev) and list of ongoing/completed/published faculty research with abstracts.',
+            'BSEMC-DOC-005' => 'Must present a membership matrix and photocopies of active certificates in computing/EMC professional organizations (PSITE, PCS, ACM, IEEE, GDAP) showing role and duration.',
+            'BSEMC-DOC-006' => 'Must present the BSEMC GE, PE (Rolly Tagalog) & Specialist Faculty Qualification Matrix showing Master\'s degree alignment and bundled Teaching 201 Packets (ACTS-HR-FM-001).',
+            'BSEMC-DOC-009' => 'Must present a computing/EMC-specific 5-Year Faculty Development Plan with approved peso budget (scholarships, industry certs) and off-campus training certificates (last 2 years).',
+            'BSEMC-DOC-011' => 'Must present the BOT-approved Comparative Curriculum Matrix (CMO 2/25 vs. ACTS) including missing prescribed EMC courses, 9 GE electives, Peace/IP integration, PATHFIT, and 9 classified EMC electives.',
+            'BSEMC-DOC-012' => 'Must present signed, OBE-compliant syllabi (OBTLPs) for all 4 years of BSEMC, CO-PO mappings, assessment rubrics, and justified Capstone Project framework.',
+            'BSEMC-DOC-013' => 'Must present approved BSEMC Practicum/OJT Guidelines reflecting 9 units / 460 hours and 80% prerequisite unit completion rule.',
+            'BSEMC-DOC-014' => 'Must present signed GPU/EMC Lab hardware/software inventory (32GB RAM / 8GB VRAM specs), binding purchase orders, commercial/FOSS software licenses, 5-yr Lab Dev Plan, and WiFi/LMS proof.',
+            'BSEMC-DOC-016' => 'Must exhibit the official CHED-NCR Cashier Official Receipt for the PHP 15,000 BSEMC Initial Permit inspection fee.',
+            'BSIS-DOC-003' => 'Must present a program-specific BSIS Faculty Composition & Qualification Matrix proving >=3 FT faculty (including Suarez), >=40% core/prof units by FT, and IS/business-domain alignment.',
+            'BSIS-DOC-004' => 'Must present a BSIS-aligned 5-Year Faculty Research Agenda and list of ongoing, completed, presented, and published faculty research (last 5 years) with abstracts/acceptance letters.',
+            'BSIS-DOC-005' => 'Must present a membership matrix and photocopies of active certificates in computing/IS professional organizations (PSITE, PCS, ACM, IEEE) showing role and duration.',
+            'BSIS-DOC-006' => 'Must present the BSIS GE, PE (Rolly Tagalog) & Program Faculty Qualification Matrix showing Master\'s degree holders teaching in specialization and bundled Teaching 201 Packets.',
+            'BSIS-DOC-009' => 'Must present a computing/IS-specific 5-Year Faculty Development Plan with approved peso budget (scholarships, industry certs) and off-campus training certificates (last 2 years).',
+            'BSIS-DOC-011' => 'Must present the BOT-approved Comparative Curriculum Matrix (CMO 25 vs. ACTS), unit breakdown by cluster, program prospectus, and prerequisite flowchart.',
+            'BSIS-DOC-012' => 'Must present signed, OBE-compliant syllabi (OBTLPs) for all 4 years of BSIS (including rewritten IS 223 Business Process Management), CO-PO mappings, and grading rubrics.',
+            'BSIS-DOC-014' => 'Must present signed Computing Lab hardware/software inventory (1:1 lab ratio, >=1/5 student terminals, >=4 Mbps/500 students), software licenses/FOSS audit, 5-yr Lab Dev Plan, and WiFi/LMS proof.',
+            'BSIS-DOC-016' => 'Must exhibit the official CHED-NCR Cashier Official Receipt for the PHP 15,000 BSIS Initial Permit inspection fee.',
+        ];
+
+        $upd = $this->pdo->prepare('UPDATE v3_deliverables SET requirement_description = ? WHERE doc_code = ? AND (requirement_description IS NULL OR TRIM(requirement_description) = \'\')');
+        $cnt = 0;
+        foreach ($byCode as $code => $desc) {
+            $upd->execute([$desc, $code]);
+            $cnt += $upd->rowCount();
+        }
+
+        // Catch-all for any remaining active deliverables without a description
+        $rem = $this->pdo->query(
+            "SELECT deliverable_id, required_artifact
+             FROM v3_deliverables
+             WHERE archived_at IS NULL
+               AND (requirement_description IS NULL OR TRIM(requirement_description) = '')"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $updId = $this->pdo->prepare('UPDATE v3_deliverables SET requirement_description = ? WHERE deliverable_id = ?');
+        foreach ($rem as $row) {
+            $title = (string) $row['required_artifact'];
+            $updId->execute([
+                "Must present verified, signed, and CHED-compliant documentation for: {$title} (covering AY 2027-2028 GP submission).",
+                (int) $row['deliverable_id'],
+            ]);
+            $cnt++;
+        }
+
+        return $cnt;
+    }
+}

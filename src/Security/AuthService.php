@@ -216,6 +216,132 @@ final class AuthService
         ];
     }
 
+    /**
+     * V4 password-only /login step, returning next TOTP gate state.
+     *
+     * @return array{officer_id: int, full_name: string, login_id: string, totp_state: string}
+     */
+    public function loginPasswordOnly(string $loginId, string $password, string $ip, ?int $now = null): array
+    {
+        $ts = $now ?? time();
+        $normLogin = strtolower(trim($loginId));
+        $loginKey = 'login:' . $normLogin;
+        $ipKey = 'ip:' . $ip;
+
+        $this->rateLimiter->checkOrFail($loginKey, 10, 900, $ts);
+        $this->rateLimiter->checkOrFail($ipKey, 10, 900, $ts);
+
+        $stmt = $this->pdo->prepare(
+            'SELECT c.officer_id, c.login_id, c.password_hash, c.is_enabled, o.full_name, o.is_active
+             FROM auth_credentials c
+             INNER JOIN officers o ON o.officer_id = c.officer_id
+             WHERE c.login_id = ?'
+        );
+        $stmt->execute([$normLogin]);
+        $row = $stmt->fetch();
+
+        $ok = is_array($row)
+            && (int) $row['is_enabled'] === 1
+            && (int) $row['is_active'] === 1
+            && password_verify($password, (string) $row['password_hash']);
+
+        if (!$ok) {
+            $this->rateLimiter->recordFailure($loginKey, 10, 900, $ts);
+            $this->rateLimiter->recordFailure($ipKey, 10, 900, $ts);
+            throw new RuntimeException(self::GENERIC_LOGIN_ERROR, 401);
+        }
+
+        $this->rateLimiter->clear($loginKey);
+        $this->rateLimiter->clear($ipKey);
+        $oid = (int) $row['officer_id'];
+
+        $totpStmt = $this->pdo->prepare('SELECT is_verified FROM auth_totp_secrets WHERE officer_id = ?');
+        $totpStmt->execute([$oid]);
+        $hasTotp = (int) ($totpStmt->fetchColumn() ?: 0) === 1;
+        $totpState = $hasTotp ? 'PENDING_VERIFY' : 'PENDING_SETUP';
+
+        $this->logAudit($oid, $oid, 'LOGIN_PASSWORD_OK', ['totp_state' => $totpState], $ip);
+        return [
+            'officer_id' => $oid,
+            'full_name' => (string) $row['full_name'],
+            'login_id' => (string) $row['login_id'],
+            'totp_state' => $totpState,
+        ];
+    }
+
+    public function verifySessionTotpOrRecovery(int $officerId, string $codeOrRecovery, string $ip, ?int $now = null): bool
+    {
+        $ts = $now ?? time();
+        $key = 'totp_verify:' . $officerId;
+        $this->rateLimiter->checkOrFail($key, 10, 900, $ts);
+
+        $clean = trim($codeOrRecovery);
+        $ok = $this->totp->verifyAndConsume($this->pdo, $this->crypto, $officerId, $clean, $ts)
+            || $this->consumeRecoveryCode($officerId, $clean);
+        if (!$ok) {
+            $this->rateLimiter->recordFailure($key, 10, 900, $ts);
+            throw new RuntimeException(self::GENERIC_LOGIN_ERROR, 401);
+        }
+        $this->rateLimiter->clear($key);
+        $this->logAudit($officerId, $officerId, 'TOTP_VERIFIED', [], $ip);
+        return true;
+    }
+
+    /**
+     * @return array{officer_id: int, full_name: string, base32_secret: string, otpauth_uri: string, svg_qr: string}
+     */
+    public function beginOfficerTotpEnrollment(int $officerId): array
+    {
+        $oStmt = $this->pdo->prepare('SELECT o.full_name, COALESCE(c.login_id, o.full_name) AS login_id FROM officers o LEFT JOIN auth_credentials c ON c.officer_id = o.officer_id WHERE o.officer_id = ?');
+        $oStmt->execute([$officerId]);
+        $off = $oStmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($off)) {
+            throw new RuntimeException('Officer not found.', 404);
+        }
+        $loginId = (string) $off['login_id'];
+        $stmt = $this->pdo->prepare('SELECT encrypted_secret, iv_b64, tag_b64 FROM auth_totp_secrets WHERE officer_id = ?');
+        $stmt->execute([$officerId]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($existing)) {
+            $secret = $this->crypto->decrypt((string) $existing['encrypted_secret'], (string) $existing['iv_b64'], (string) $existing['tag_b64']);
+        } else {
+            $secret = $this->totp->generateBase32Secret();
+            $enc = $this->crypto->encrypt($secret);
+            $this->pdo->prepare(
+                'INSERT INTO auth_totp_secrets (officer_id, encrypted_secret, iv_b64, tag_b64, is_verified) VALUES (?, ?, ?, ?, 0)'
+            )->execute([$officerId, $enc['ciphertext_b64'], $enc['iv_b64'], $enc['tag_b64']]);
+        }
+        $uri = $this->totp->buildOtpAuthUri('ACTS RQAT Portal', $loginId, $secret);
+        return [
+            'officer_id' => $officerId,
+            'full_name' => (string) $off['full_name'],
+            'base32_secret' => $secret,
+            'otpauth_uri' => $uri,
+            'svg_qr' => QrSvgRenderer::render($uri),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function completeOfficerTotpEnrollment(int $officerId, string $totpCode, string $ip): array
+    {
+        if (!$this->totp->verifyAndConsume($this->pdo, $this->crypto, $officerId, $totpCode)) {
+            throw new RuntimeException('Invalid 6-digit authenticator code.', 422);
+        }
+        $this->pdo->prepare('UPDATE auth_totp_secrets SET is_verified = 1 WHERE officer_id = ?')->execute([$officerId]);
+        $this->pdo->prepare('DELETE FROM auth_recovery_codes WHERE officer_id = ? AND used_at IS NULL')->execute([$officerId]);
+        $codes = [];
+        $ins = $this->pdo->prepare('INSERT INTO auth_recovery_codes (officer_id, code_hash_sha256) VALUES (?, ?)');
+        for ($i = 0; $i < 8; $i++) {
+            $code = strtoupper(bin2hex(random_bytes(4)));
+            $codes[] = $code;
+            $ins->execute([$officerId, hash('sha256', $code)]);
+        }
+        $this->logAudit($officerId, $officerId, 'TOTP_ENROLLED', [], $ip);
+        return $codes;
+    }
+
     public function resetPasswordSelfService(
         string $loginId,
         string $totpCode,

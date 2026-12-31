@@ -21,23 +21,33 @@ final class AuthController
     ) {
     }
 
-    public function showLogin(string $error = '', string $notice = ''): string
+    public function showLogin(string $error = '', string $notice = '', string $next = '/'): string
     {
+        $csrf = bin2hex(random_bytes(16));
+        setcookie('rqat_login_csrf', $csrf, ['expires' => time() + 900, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        $safeNext = preg_match('#^/(?:$|[^/])#', $next) === 1 ? $next : '/';
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
         $okHtml = $notice !== '' ? '<div class="alert alert-ok">' . LayoutView::e($notice) . '</div>' : '';
-        $html = '<div class="card auth-box"><h1>Portal Sign In</h1>'
-            . '<p class="muted">Standalone zero-email authentication with mandatory authenticator TOTP.</p>'
+        $html = '<div class="auth-single"><section class="auth-card" aria-label="Sign In">'
+            . '<div class="auth-brand">'
+            . '<img class="auth-seal" src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal">'
+            . '<div><span class="badge-acts badge-info auth-badge">Step 1 &bull; Email &amp; Password</span>'
+            . '<h1 class="auth-title">Sign In to RQAT Portal</h1>'
+            . '<p class="auth-sub">Enter your institutional ACTS Colleges email/username and password to access your compliance tracker.</p>'
+            . '</div></div>'
             . $errHtml . $okHtml
-            . '<form method="post" action="/login">'
-            . '<label for="login_id">Login Identifier (Assigned Personal Email or Username)</label>'
-            . '<input id="login_id" name="login_id" type="text" required autocomplete="username">'
-            . '<label for="password">Password</label>'
-            . '<input id="password" name="password" type="password" required autocomplete="current-password">'
-            . '<label for="totp_code">6-Digit Authenticator Code</label>'
-            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autocomplete="one-time-code">'
-            . '<button class="btn" type="submit">Sign In</button> '
-            . '<a href="/recover" class="link-primary">Recover password</a>'
-            . '</form></div>';
+            . '<form class="auth-form" method="post" action="/login">'
+            . '<input type="hidden" name="_login_csrf" value="' . LayoutView::e($csrf) . '">'
+            . '<input type="hidden" name="next" value="' . LayoutView::e($safeNext) . '">'
+            . '<div class="auth-field"><label for="login_id">Institutional Email or Username</label>'
+            . '<input id="login_id" name="login_id" type="text" required autocomplete="username"></div>'
+            . '<div class="auth-field"><label for="password">Password</label>'
+            . '<input id="password" name="password" type="password" required autocomplete="current-password"></div>'
+            . '<div class="auth-meta-row">'
+            . '<span class="auth-meta-note">Role-based access &bull; Audit logged</span>'
+            . '<a href="/recover">Recover password</a></div>'
+            . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Sign In to Workspace</button>'
+            . '</form></section></div>';
         return LayoutView::render('Sign In', $html, null);
     }
 
@@ -45,15 +55,123 @@ final class AuthController
     {
         $loginId = (string) ($post['login_id'] ?? '');
         $password = (string) ($post['password'] ?? '');
-        $totpCode = (string) ($post['totp_code'] ?? '');
+        $totpCode = trim((string) ($post['totp_code'] ?? ''));
+        $next = (string) ($post['next'] ?? '/');
+        $safeNext = preg_match('#^/(?:$|[^/])#', $next) === 1 ? $next : '/';
+
+        // Pre-auth double-submit CSRF check when _login_csrf cookie is present
+        $cookieCsrf = (string) ($_COOKIE['rqat_login_csrf'] ?? '');
+        $postCsrf = (string) ($post['_login_csrf'] ?? '');
+        if ($cookieCsrf !== '' && !hash_equals($cookieCsrf, $postCsrf)) {
+            return ['html' => $this->showLogin('Invalid login form token. Please try again.', '', $safeNext), 'status' => 403];
+        }
+
         try {
-            $user = $this->auth->login($loginId, $password, $totpCode, $ip);
-            $sess = $this->sessions->create($user['officer_id'], $ip, $ua);
+            if ($totpCode !== '') {
+                $user = $this->auth->login($loginId, $password, $totpCode, $ip);
+                $sess = $this->sessions->create($user['officer_id'], $ip, $ua, null, 'VERIFIED');
+                setcookie(SessionManager::COOKIE_NAME, $sess['plain_token'], SessionManager::cookieOptions($isHttps));
+                return ['redirect' => $safeNext, 'status' => 303];
+            }
+            $user = $this->auth->loginPasswordOnly($loginId, $password, $ip);
+            $sess = $this->sessions->create($user['officer_id'], $ip, $ua, null, $user['totp_state']);
             setcookie(SessionManager::COOKIE_NAME, $sess['plain_token'], SessionManager::cookieOptions($isHttps));
-            return ['redirect' => '/', 'status' => 303];
+            $target = $user['totp_state'] === 'PENDING_VERIFY' ? '/verify-totp' : '/setup-totp';
+            return ['redirect' => $target, 'status' => 303];
         } catch (Throwable $e) {
             $status = in_array((int) $e->getCode(), [401, 429], true) ? (int) $e->getCode() : 401;
-            return ['html' => $this->showLogin($e->getMessage()), 'status' => $status];
+            return ['html' => $this->showLogin($e->getMessage(), '', $safeNext), 'status' => $status];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     */
+    public function showVerifyTotp(array $session, string $error = ''): string
+    {
+        $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
+        $html = '<div class="auth-single"><section class="auth-card is-totp" aria-label="Verify 2FA">'
+            . '<div class="auth-brand">'
+            . '<img class="auth-seal" src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal">'
+            . '<div><span class="badge-acts badge-info">Step 2 &bull; Authenticator Verification</span>'
+            . '<h1 class="auth-title mt-xs">Enter Authenticator Code</h1>'
+            . '<p class="auth-sub">Enter your 6-digit TOTP code (or an 8-character recovery code) to continue.</p>'
+            . '</div></div>'
+            . $errHtml
+            . '<form class="auth-form" method="post" action="/verify-totp">'
+            . '<input type="hidden" name="_csrf" value="' . LayoutView::e((string) $session['csrf_token']) . '">'
+            . '<div class="auth-field"><label for="totp_code">6-Digit TOTP or Recovery Code</label>'
+            . '<input id="totp_code" name="totp_code" type="text" required autocomplete="one-time-code"></div>'
+            . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Verify &amp; Continue</button>'
+            . '</form></section></div>';
+        return LayoutView::render('Verify 2FA', $html, null);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     */
+    public function handleVerifyTotp(array $session, array $post, string $ip): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        try {
+            $this->auth->verifySessionTotpOrRecovery((int) $session['officer_id'], (string) ($post['totp_code'] ?? ''), $ip);
+            $this->sessions->updateTotpState((int) $session['session_id'], 'VERIFIED', true);
+            return ['status' => 303, 'redirect' => '/'];
+        } catch (Throwable $e) {
+            return ['status' => (int) $e->getCode() === 429 ? 429 : 401, 'html' => $this->showVerifyTotp($session, $e->getMessage())];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     */
+    public function showSetupTotp(array $session, string $error = ''): string
+    {
+        $enroll = $this->auth->beginOfficerTotpEnrollment((int) $session['officer_id']);
+        $isSteering = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
+        $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
+        $skipForm = !$isSteering
+            ? '<form method="post" action="/setup-totp" class="inline-form">'
+            . '<input type="hidden" name="_csrf" value="' . LayoutView::e((string) $session['csrf_token']) . '">'
+            . '<input type="hidden" name="action" value="skip">'
+            . '<button type="submit" class="btn-acts btn-acts-outline">Skip for now (Regular PIC)</button></form>'
+            : '<p class="muted-sm">2FA TOTP enrollment is required for Steering Committee accounts.</p>';
+        $html = '<div class="auth-single"><section class="auth-card is-totp" aria-label="Guided TOTP 2FA Setup">'
+            . '<div><span class="badge-acts badge-info">Step 2 &bull; /setup-totp</span>'
+            . '<h1 class="auth-title mt-xs">Guided TOTP Authenticator Setup</h1>'
+            . '<p class="auth-sub">Scan this QR code with Google Authenticator or Microsoft Authenticator, then enter the 6-digit code.</p></div>'
+            . $errHtml
+            . '<div class="qr-box"><div class="auth-qr-wrap">' . $enroll['svg_qr'] . '</div>'
+            . '<div class="auth-qr-meta">'
+            . '<strong>Manual Setup Key:</strong>'
+            . '<span class="mono-code" id="totp-secret">' . LayoutView::e($enroll['base32_secret']) . '</span>'
+            . '</div></div>'
+            . '<form class="auth-form" method="post" action="/setup-totp">'
+            . '<input type="hidden" name="_csrf" value="' . LayoutView::e((string) $session['csrf_token']) . '">'
+            . '<div class="auth-field"><label for="totp_code">6-Digit Authenticator Code</label>'
+            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" required></div>'
+            . '<div class="totp-actions"><button class="btn-acts btn-acts-primary" type="submit">Verify &amp; Enable 2FA</button></div>'
+            . '</form>' . $skipForm . '</section></div>';
+        return LayoutView::render('Set Up 2FA', $html, null);
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     */
+    public function handleSetupTotp(array $session, array $post, string $ip): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        $isSteering = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
+        if (($post['action'] ?? '') === 'skip' && !$isSteering) {
+            $this->sessions->updateTotpState((int) $session['session_id'], 'SKIPPED_PIC', false);
+            return ['status' => 303, 'redirect' => '/'];
+        }
+        try {
+            $this->auth->completeOfficerTotpEnrollment((int) $session['officer_id'], (string) ($post['totp_code'] ?? ''), $ip);
+            $this->sessions->updateTotpState((int) $session['session_id'], 'VERIFIED', true);
+            return ['status' => 303, 'redirect' => '/'];
+        } catch (Throwable $e) {
+            return ['status' => 422, 'html' => $this->showSetupTotp($session, $e->getMessage())];
         }
     }
 
@@ -64,26 +182,30 @@ final class AuthController
         } catch (Throwable $e) {
             return [
                 'status' => 400,
-                'html' => LayoutView::render('Activation Error', '<div class="card auth-box"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div><a href="/login">Back to Sign In</a></div>'),
+                'html' => LayoutView::render('Activation Error', '<div class="auth-single"><div class="auth-card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div><a class="btn-acts btn-acts-outline" href="/login">Back to Sign In</a></div></div>'),
             ];
         }
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
-        $html = '<div class="card auth-box"><h1>Activate Account &amp; Enroll TOTP</h1>'
-            . '<p>Officer: <strong>' . LayoutView::e($enroll['full_name']) . '</strong><br>'
-            . 'Login ID: <code>' . LayoutView::e($enroll['login_id']) . '</code></p>'
+        $html = '<div class="auth-single"><div class="auth-card is-totp">'
+            . '<div class="auth-brand-head">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal" class="auth-seal">'
+            . '<span class="badge-acts badge-info">Account Activation &amp; 2FA</span>'
+            . '</div>'
+            . '<h1 class="auth-title">Activate Account &amp; Enroll TOTP</h1>'
+            . '<p class="auth-sub">Officer: <strong>' . LayoutView::e($enroll['full_name']) . '</strong> &bull; Login ID: <code>' . LayoutView::e($enroll['login_id']) . '</code></p>'
             . $errHtml
-            . '<p>1. Scan this QR code in your authenticator app (or enter the Base32 secret manually):</p>'
+            . '<p class="muted-sm">1. Scan this QR code in your authenticator app (or copy the Base32 secret manually):</p>'
             . '<div class="qr-wrap">' . $enroll['svg_qr'] . '</div>'
             . '<div class="code-box" id="totp-secret">' . LayoutView::e($enroll['base32_secret']) . '</div>'
-            . '<p><button type="button" class="btn btn-secondary btn-sm" data-copy-target="totp-secret">Copy Secret</button></p>'
-            . '<form method="post" action="/activate">'
+            . '<div class="auth-meta-row"><button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-copy-target="totp-secret">Copy Secret</button></div>'
+            . '<form method="post" action="/activate" class="auth-form">'
             . '<input type="hidden" name="token" value="' . LayoutView::e($token) . '">'
-            . '<label for="password">New Password (minimum 12 characters)</label>'
-            . '<input id="password" name="password" type="password" minlength="12" required>'
-            . '<label for="totp_code">2. Enter 6-Digit Code from Authenticator App</label>'
-            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" required>'
-            . '<button class="btn" type="submit">Complete Activation</button>'
-            . '</form></div>';
+            . '<div class="auth-field"><label for="password">New Password (minimum 12 characters)</label>'
+            . '<input id="password" name="password" type="password" class="form-control" minlength="12" required></div>'
+            . '<div class="auth-field"><label for="totp_code">2. Enter 6-Digit Code from Authenticator App</label>'
+            . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" required></div>'
+            . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Complete Activation</button>'
+            . '</form></div></div>';
         return ['status' => 200, 'html' => LayoutView::render('Activate Account', $html)];
     }
 
@@ -95,12 +217,15 @@ final class AuthController
         try {
             $res = $this->auth->completeActivation($token, $password, $totpCode, $ip);
             $codesText = implode("\n", $res['recovery_codes']);
-            $html = '<div class="card auth-box"><h1>Account Activated</h1>'
+            $html = '<div class="auth-single"><div class="auth-card">'
+                . '<h1 class="auth-title">Account Activated</h1>'
                 . '<div class="alert alert-ok">Your account and TOTP authenticator are now active.</div>'
-                . '<p><strong>Save these 8 single-use recovery backup codes now.</strong> They will not be shown again:</p>'
+                . '<p class="auth-sub"><strong>Save these 8 single-use recovery backup codes now.</strong> They will not be shown again:</p>'
                 . '<pre class="code-box" id="recovery-codes">' . LayoutView::e($codesText) . '</pre>'
-                . '<p><button type="button" class="btn btn-secondary btn-sm" data-copy-target="recovery-codes">Copy Recovery Codes</button> '
-                . '<a class="btn" href="/login">Proceed to Sign In</a></p></div>';
+                . '<div class="totp-actions">'
+                . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-copy-target="recovery-codes">Copy Recovery Codes</button>'
+                . '<a class="btn-acts btn-acts-primary" href="/login">Proceed to Sign In</a>'
+                . '</div></div></div>';
             return ['status' => 200, 'html' => LayoutView::render('Activation Complete', $html)];
         } catch (Throwable $e) {
             return $this->showActivate($token, $e->getMessage());
@@ -110,23 +235,29 @@ final class AuthController
     public function showRecover(string $token = '', string $error = ''): string
     {
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
-        $html = '<div class="card auth-box"><h1>Zero-Email Password Recovery</h1>' . $errHtml
+        $html = '<div class="auth-single"><div class="auth-card is-wide">'
+            . '<div class="auth-brand-head">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal" class="auth-seal">'
+            . '<span class="badge-acts badge-info">Account Recovery</span>'
+            . '</div>'
+            . '<h1 class="auth-title">Zero-Email Password Recovery</h1>'
+            . $errHtml
             . '<div class="grid-2">'
-            . '<form method="post" action="/recover">'
+            . '<form method="post" action="/recover" class="auth-form">'
             . '<h3>Self-Service (TOTP + Recovery Code)</h3>'
             . '<input type="hidden" name="mode" value="self">'
-            . '<label for="login_id">Login ID</label><input id="login_id" name="login_id" type="text" required>'
-            . '<label for="totp_code">Current 6-Digit TOTP</label><input id="totp_code" name="totp_code" type="text" pattern="[0-9]{6}" required>'
-            . '<label for="recovery_code">Single-Use Recovery Code</label><input id="recovery_code" name="recovery_code" type="text" required>'
-            . '<label for="new_password_self">New Password (min 12 chars)</label><input id="new_password_self" name="new_password" type="password" minlength="12" required>'
-            . '<button class="btn" type="submit">Reset Password</button></form>'
-            . '<form method="post" action="/recover">'
+            . '<div class="auth-field"><label for="login_id">Login ID</label><input id="login_id" name="login_id" type="text" class="form-control" required></div>'
+            . '<div class="auth-field"><label for="totp_code">Current 6-Digit TOTP</label><input id="totp_code" name="totp_code" type="text" class="form-control" pattern="[0-9]{6}" required></div>'
+            . '<div class="auth-field"><label for="recovery_code">Single-Use Recovery Code</label><input id="recovery_code" name="recovery_code" type="text" class="form-control" required></div>'
+            . '<div class="auth-field"><label for="new_password_self">New Password (min 12 chars)</label><input id="new_password_self" name="new_password" type="password" class="form-control" minlength="12" required></div>'
+            . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Reset Password</button></form>'
+            . '<form method="post" action="/recover" class="auth-form">'
             . '<h3>Admin-Issued Reset Code</h3>'
             . '<input type="hidden" name="mode" value="token">'
-            . '<label for="reset_token">One-Time Reset Code</label><input id="reset_token" name="reset_token" type="text" value="' . LayoutView::e($token) . '" required>'
-            . '<label for="new_password_tok">New Password (min 12 chars)</label><input id="new_password_tok" name="new_password" type="password" minlength="12" required>'
-            . '<button class="btn btn-secondary" type="submit">Apply Reset Code</button></form>'
-            . '</div><p><a href="/login">Back to Sign In</a></p></div>';
+            . '<div class="auth-field"><label for="reset_token">One-Time Reset Code</label><input id="reset_token" name="reset_token" type="text" class="form-control" value="' . LayoutView::e($token) . '" required></div>'
+            . '<div class="auth-field"><label for="new_password_tok">New Password (min 12 chars)</label><input id="new_password_tok" name="new_password" type="password" class="form-control" minlength="12" required></div>'
+            . '<button class="btn-acts btn-acts-outline auth-submit-btn" type="submit">Apply Reset Code</button></form>'
+            . '</div><div class="auth-meta-row"><a href="/login">Back to Sign In</a></div></div></div>';
         return LayoutView::render('Password Recovery', $html);
     }
 
@@ -159,15 +290,20 @@ final class AuthController
     public function showStepUp(array $session, string $error = ''): string
     {
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
-        $html = '<div class="card auth-box"><h1>TOTP Step-Up Verification</h1>'
-            . '<p class="muted">Required for high-impact governance and account administration actions (valid for 5 minutes).</p>'
+        $html = '<div class="auth-single"><div class="auth-card is-totp">'
+            . '<div class="auth-brand-head">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal" class="auth-seal">'
+            . '<span class="badge-acts badge-info">Step-Up Security</span>'
+            . '</div>'
+            . '<h1 class="auth-title">TOTP Step-Up Verification</h1>'
+            . '<p class="auth-sub">Required for high-impact governance and account administration actions (valid for 5 minutes).</p>'
             . $errHtml
-            . '<form method="post" action="/step-up">'
+            . '<form method="post" action="/step-up" class="auth-form">'
             . '<input type="hidden" name="_csrf" value="' . LayoutView::e((string) $session['csrf_token']) . '">'
-            . '<label for="totp_code">6-Digit Authenticator Code</label>'
-            . '<input id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" required>'
-            . '<button class="btn" type="submit">Verify Step-Up</button>'
-            . '</form></div>';
+            . '<div class="auth-field"><label for="totp_code">6-Digit Authenticator Code</label>'
+            . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" required></div>'
+            . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Verify Step-Up</button>'
+            . '</form></div></div>';
         return LayoutView::render('Step-Up Verification', $html, $session);
     }
 

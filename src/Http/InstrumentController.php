@@ -56,6 +56,13 @@ final class InstrumentController
             ? '<span class="badge badge-ok">Gate 4 Instrument Eligible</span>'
             : '<span class="badge badge-err">Gate 4 Blocked (' . count($readiness['statutory_blockers']) . ' Statutory Blockers, ' . count($readiness['cmo_deficiencies']) . ' CMO Deficiencies)</span>';
         $advCount = count($readiness['qa_advisories']);
+        $subTabs = '<div class="subtab-bar">'
+            . '<a class="subtab-link active" href="/instrument?application_id=' . $selectedId . '">Parts I–VII Checklist</a>'
+            . '<a class="subtab-link" href="/curriculum?application_id=' . $selectedId . '">Curriculum &amp; OBTLP/IPR</a>'
+            . '<a class="subtab-link" href="/calculators?application_id=' . $selectedId . '">PSG Quantitative Calculators</a>'
+            . '<a class="subtab-link" href="/instrument/transmittal">CHED-NCR Transmittal Manifest</a>'
+            . '</div>';
+        $bannerHtml .= $subTabs;
 
         $opt = static function (string $val, string $label, string $current): string {
             $sel = $val === $current ? ' selected' : '';
@@ -140,9 +147,7 @@ final class InstrumentController
 
         $body = $bannerHtml
             . '<div class="card"><h1>CHED Evaluation Instrument (Part I &amp; Part II)</h1>'
-            . '<p>' . $gateBadge . ' <span class="badge badge-neutral">' . $advCount . ' QA Advisories (Non-Blocking)</span> '
-            . '<a class="btn btn-sm" href="/instrument/export-xlsx?application_id=' . $selectedId . '">Download .xlsx</a> '
-            . '<a class="btn btn-secondary btn-sm" href="/instrument/export-pdf?application_id=' . $selectedId . '">Download .pdf</a></p>'
+            . '<p>' . $gateBadge . ' <span class="badge badge-neutral">' . $advCount . ' QA Advisories (Non-Blocking)</span></p>'
             . '<form method="get" action="/instrument" class="inline-form"><label for="application_id">Application:</label>'
             . '<select id="application_id" name="application_id">' . $appOptions . '</select>'
             . '<button type="submit" class="btn btn-secondary btn-sm">Load</button></form> '
@@ -233,9 +238,10 @@ final class InstrumentController
         HttpGuard::requireRole($session, 'CHAIRPERSON', 'CO_CHAIR_DEAN', 'SECRETARIAT', 'PIC', 'MIS_ADMIN', 'BOT_MEMBER', 'QA_AUDITOR');
         $rollup = $this->rollup !== null ? $this->rollup->calculateApplicationRollup($applicationId) : ['program_code' => 'APP-' . $applicationId];
         $rows = $this->engine->listInstrumentRows($applicationId);
+        $ctx = !empty($rollup['program_code']) ? $this->engine->listStreamlinedExportContext((string) $rollup['program_code']) : ['deliverables' => [], 'by_section' => [], 'findings_by_section' => []];
         $exporter = $this->exporter ?? new InstrumentXlsxExporter();
         $tmp = tempnam(sys_get_temp_dir(), 'rqat_xlsx_') . '.xlsx';
-        $exporter->exportXlsx($rollup, $rows, $tmp);
+        $exporter->exportXlsx($rollup, $rows, $tmp, $ctx['deliverables'], $ctx['by_section'], $ctx['findings_by_section']);
         $bytes = (string) file_get_contents($tmp);
         if (is_file($tmp)) {
             unlink($tmp);
@@ -258,9 +264,10 @@ final class InstrumentController
         HttpGuard::requireRole($session, 'CHAIRPERSON', 'CO_CHAIR_DEAN', 'SECRETARIAT', 'PIC', 'MIS_ADMIN', 'BOT_MEMBER', 'QA_AUDITOR');
         $rollup = $this->rollup !== null ? $this->rollup->calculateApplicationRollup($applicationId) : ['program_code' => 'APP-' . $applicationId];
         $rows = $this->engine->listInstrumentRows($applicationId);
+        $ctx = !empty($rollup['program_code']) ? $this->engine->listStreamlinedExportContext((string) $rollup['program_code']) : ['deliverables' => [], 'by_section' => [], 'findings_by_section' => []];
         $exporter = $this->exporter ?? new InstrumentXlsxExporter();
         $tmp = tempnam(sys_get_temp_dir(), 'rqat_pdf_') . '.pdf';
-        $exporter->exportPdf($rollup, $rows, $tmp);
+        $exporter->exportPdf($rollup, $rows, $tmp, $ctx['deliverables'], $ctx['by_section'], $ctx['findings_by_section']);
         $bytes = (string) file_get_contents($tmp);
         if (is_file($tmp)) {
             unlink($tmp);
@@ -383,5 +390,46 @@ final class InstrumentController
 
         $this->catalog->upsertCustom($post);
         return ['status' => 200, 'html' => $this->showPsgCatalog($session, '<div class="alert alert-ok">PSG catalog entry saved.</div>')];
+    }
+
+    /**
+     * Print-ready CHED-NCR Submission Transmittal & Physical Binder Manifest (ACTS-QA-FM-002).
+     *
+     * @param array<string, mixed> $session
+     */
+    public function showTransmittalManifest(array $session, \PDO $pdo): string
+    {
+        $rows = [];
+        if ($pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {
+            $rows = $pdo->query(
+                'SELECT d.ltr_code, d.item_code, d.doc_code, d.program_scope, d.stage, d.finalized_url, d.wet_signed_physical, o.full_name AS lead_name
+                 FROM v3_deliverables d
+                 INNER JOIN officers o ON o.officer_id = d.lead_officer_id
+                 ORDER BY d.ltr_code, d.deliverable_id'
+            )->fetchAll();
+        }
+        $tr = '';
+        foreach ($rows as $r) {
+            $tr .= '<tr>'
+                . '<td><code>' . LayoutView::e((string) $r['ltr_code'] . ' ' . $r['item_code']) . '</code></td>'
+                . '<td><strong>' . LayoutView::e((string) $r['doc_code']) . '</strong></td>'
+                . '<td>' . LayoutView::e((string) $r['program_scope']) . '</td>'
+                . '<td>' . LayoutView::e((string) $r['lead_name']) . '</td>'
+                . '<td>' . LayoutView::e((string) $r['stage']) . '</td>'
+                . '<td>' . (!empty($r['finalized_url']) ? '<a href="' . LayoutView::e((string) $r['finalized_url']) . '" target="_blank" rel="noopener">Finalized PDF</a>' : '<span class="muted">Pending</span>') . '</td>'
+                . '<td>' . ((int) $r['wet_signed_physical'] === 1 ? 'Yes' : 'No') . '</td>'
+                . '</tr>';
+        }
+        $body = LayoutView::screenGuide(
+            'CHED-NCR Submission Transmittal & Physical Binder Manifest (Ref. 2026-11-16684)',
+            'Print-ready transmittal manifest of all 140 deliverables, Finalized/ PDF Google Drive Viewer links, and Wet-Signed physical binder readiness for the January 27, 2027 submission.',
+            'Back to 140-Deliverable Workbench',
+            '/workbench'
+        )
+        . '<div class="card"><h1>CHED-NCR Transmittal &amp; Binder Manifest (' . count($rows) . ' Deliverables)</h1>'
+        . '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th scope="col">Directive</th><th scope="col">Doc Code</th><th scope="col">Programs</th><th scope="col">Lead PIC</th><th scope="col">Stage</th><th scope="col">Finalized PDF Link</th><th scope="col">Wet-Signed</th></tr></thead><tbody>'
+        . ($tr !== '' ? $tr : '<tr><td colspan="7" class="muted">No deliverables seeded yet.</td></tr>')
+        . '</tbody></table></div></div>';
+        return LayoutView::render('CHED-NCR Transmittal Manifest', $body, $session);
     }
 }
