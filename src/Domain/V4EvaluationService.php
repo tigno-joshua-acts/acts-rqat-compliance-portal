@@ -262,6 +262,8 @@ final class V4EvaluationService
         $delivIds = array_map(static fn (array $t): int => (int) $t['deliverable_id'], $tasks);
         $comments = [];
         $findings = [];
+        $findingsByDeliverable = [];
+        $commentsByDeliverable = [];
         $openFindingsCount = 0;
         $resolvedFindingsCount = 0;
         $archivedFindingsCount = 0;
@@ -276,11 +278,18 @@ final class V4EvaluationService
                  LEFT JOIN officers ro ON ro.officer_id = c.resolved_by_officer_id
                  WHERE c.deliverable_id IN ($in){$archFilter}
                  ORDER BY (c.archived_at IS NOT NULL) ASC, (c.resolved_at IS NOT NULL) ASC, c.created_at DESC, c.comment_id DESC
-                 LIMIT 80"
+                 LIMIT 250"
             );
             $cStmt->execute($delivIds);
             $deduped = [];
             foreach ($cStmt->fetchAll(PDO::FETCH_ASSOC) as $cm) {
+                $cmDid = (int) $cm['deliverable_id'];
+                if (in_array((string) $cm['tag'], ['Review Insight', 'Blocker / Issue'], true)) {
+                    $findingsByDeliverable[$cmDid][] = $cm;
+                } else {
+                    $commentsByDeliverable[$cmDid][] = $cm;
+                }
+
                 $stateKey = !empty($cm['archived_at']) ? 'archived' : (empty($cm['resolved_at']) ? 'open' : 'resolved');
                 $key = $stateKey . '|' . (string) $cm['tag'] . '|' . strtolower(trim((string) $cm['body']));
                 if (!isset($deduped[$key])) {
@@ -334,6 +343,8 @@ final class V4EvaluationService
             'resolved_findings_count' => $resolvedFindingsCount,
             'archived_findings_count' => $archivedFindingsCount,
             'comments' => $comments,
+            'findings_by_deliverable' => $findingsByDeliverable,
+            'comments_by_deliverable' => $commentsByDeliverable,
             'officers' => (new V4TrackerService($this->pdo))->listActiveOfficers(),
             'all_deliverables' => $isSteering
                 ? $this->pdo->query('SELECT deliverable_id, doc_code, item_code, required_artifact FROM v3_deliverables WHERE archived_at IS NULL ORDER BY deliverable_id ASC')->fetchAll(PDO::FETCH_ASSOC)
