@@ -643,10 +643,10 @@ final class V4MigrationService
                 co_owner_officer_id = VALUES(co_owner_officer_id),
                 joint_role_hint = VALUES(joint_role_hint),
                 target_gate_date = VALUES(target_gate_date),
-                for_review_url = CASE WHEN for_review_url IS NULL OR TRIM(for_review_url) = '' THEN VALUES(for_review_url) ELSE for_review_url END,
-                for_review_drive_id = CASE WHEN for_review_drive_id IS NULL OR TRIM(for_review_drive_id) = '' THEN VALUES(for_review_drive_id) ELSE for_review_drive_id END,
-                finalized_url = CASE WHEN finalized_url IS NULL OR TRIM(finalized_url) = '' THEN VALUES(finalized_url) ELSE finalized_url END,
-                finalized_drive_id = CASE WHEN finalized_drive_id IS NULL OR TRIM(finalized_drive_id) = '' THEN VALUES(finalized_drive_id) ELSE finalized_drive_id END"
+                for_review_url = VALUES(for_review_url),
+                for_review_drive_id = VALUES(for_review_drive_id),
+                finalized_url = VALUES(finalized_url),
+                finalized_drive_id = VALUES(finalized_drive_id)"
         );
 
         $idLookup = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE deliverable_key = ? LIMIT 1');
