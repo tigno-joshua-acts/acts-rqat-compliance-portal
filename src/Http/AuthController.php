@@ -131,14 +131,14 @@ final class AuthController
     public function showSetupTotp(array $session, string $error = ''): string
     {
         $enroll = $this->auth->beginOfficerTotpEnrollment((int) $session['officer_id']);
-        $isSteering = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
+        $totpRequired = $this->auth->isTotpRequiredForRoles($session['roles'] ?? []);
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
-        $skipForm = !$isSteering
+        $skipForm = !$totpRequired
             ? '<form method="post" action="/setup-totp" class="inline-form">'
             . '<input type="hidden" name="_csrf" value="' . LayoutView::e((string) $session['csrf_token']) . '">'
             . '<input type="hidden" name="action" value="skip">'
-            . '<button type="submit" class="btn-acts btn-acts-outline">Skip for now (Regular PIC)</button></form>'
-            : '<p class="muted-sm">2FA TOTP enrollment is required for Steering Committee accounts.</p>';
+            . '<button type="submit" class="btn-acts btn-acts-outline">Skip for now (TOTP Optional)</button></form>'
+            : '<p class="muted-sm">2FA TOTP enrollment is required for your role under the current portal security policy.</p>';
         $html = '<div class="auth-single"><section class="auth-card is-totp" aria-label="Guided TOTP 2FA Setup">'
             . '<div><span class="badge-acts badge-info">Step 2 &bull; /setup-totp</span>'
             . '<h1 class="auth-title mt-xs">Guided TOTP Authenticator Setup</h1>'
@@ -164,8 +164,8 @@ final class AuthController
     public function handleSetupTotp(array $session, array $post, string $ip): array
     {
         HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
-        $isSteering = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
-        if (($post['action'] ?? '') === 'skip' && !$isSteering) {
+        $totpRequired = $this->auth->isTotpRequiredForRoles($session['roles'] ?? []);
+        if (($post['action'] ?? '') === 'skip' && !$totpRequired) {
             $this->sessions->updateTotpState((int) $session['session_id'], 'SKIPPED_PIC', false);
             return ['status' => 303, 'redirect' => '/'];
         }
@@ -188,16 +188,22 @@ final class AuthController
                 'html' => LayoutView::render('Activation Error', '<div class="auth-single"><div class="auth-card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div><a class="btn-acts btn-acts-outline" href="/login">Back to Sign In</a></div></div>'),
             ];
         }
+        $totpRequired = $this->auth->isTotpRequiredForOfficer((int) $enroll['officer_id']);
+        $totpBadge = $totpRequired ? 'Account Activation &amp; Required 2FA' : 'Account Activation (2FA Optional)';
+        $totpLabel = $totpRequired
+            ? '2. Enter 6-Digit Code from Authenticator App'
+            : '2. Optional: Enter 6-Digit Authenticator Code (or leave blank to skip 2FA)';
+        $totpReqAttr = $totpRequired ? ' required' : '';
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
         $html = '<div class="auth-single"><div class="auth-card is-totp">'
             . '<div class="auth-brand-head">'
             . '<img src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal" class="auth-seal">'
-            . '<span class="badge-acts badge-info">Account Activation &amp; 2FA</span>'
+            . '<span class="badge-acts badge-info">' . $totpBadge . '</span>'
             . '</div>'
-            . '<h1 class="auth-title">Activate Account &amp; Enroll TOTP</h1>'
+            . '<h1 class="auth-title">' . ($totpRequired ? 'Activate Account &amp; Enroll TOTP' : 'Activate Your Account') . '</h1>'
             . '<p class="auth-sub">Officer: <strong>' . LayoutView::e($enroll['full_name']) . '</strong> &bull; Login ID: <code>' . LayoutView::e($enroll['login_id']) . '</code></p>'
             . $errHtml
-            . '<p class="muted-sm">1. Scan this QR code in your authenticator app (or copy the Base32 secret manually):</p>'
+            . '<p class="muted-sm">' . ($totpRequired ? '1. Scan this QR code in your authenticator app (or copy the Base32 secret manually):' : '1. Optional 2FA: scan this QR code in your authenticator app if you want to enable 2FA now:') . '</p>'
             . '<div class="qr-wrap">' . $enroll['svg_qr'] . '</div>'
             . '<div class="code-box" id="totp-secret">' . LayoutView::e($enroll['base32_secret']) . '</div>'
             . '<div class="auth-meta-row"><button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-copy-target="totp-secret">Copy Secret</button></div>'
@@ -205,8 +211,8 @@ final class AuthController
             . '<input type="hidden" name="token" value="' . LayoutView::e($token) . '">'
             . '<div class="auth-field"><label for="password">New Password (minimum 12 characters)</label>'
             . '<input id="password" name="password" type="password" class="form-control" minlength="12" required></div>'
-            . '<div class="auth-field"><label for="totp_code">2. Enter 6-Digit Code from Authenticator App</label>'
-            . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" required></div>'
+            . '<div class="auth-field"><label for="totp_code">' . $totpLabel . '</label>'
+            . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000"' . $totpReqAttr . '></div>'
             . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Complete Activation</button>'
             . '</form></div></div>';
         return ['status' => 200, 'html' => LayoutView::render('Activate Account', $html)];
@@ -219,6 +225,14 @@ final class AuthController
         $totpCode = (string) ($post['totp_code'] ?? '');
         try {
             $res = $this->auth->completeActivation($token, $password, $totpCode, $ip);
+            if ($res['recovery_codes'] === []) {
+                $html = '<div class="auth-single"><div class="auth-card">'
+                    . '<h1 class="auth-title">Account Activated</h1>'
+                    . '<div class="alert alert-ok">Your account is now active. Two-factor authentication (TOTP) was skipped and remains optional for your role.</div>'
+                    . '<div class="totp-actions"><a class="btn-acts btn-acts-primary" href="/login">Proceed to Sign In</a></div>'
+                    . '</div></div>';
+                return ['status' => 200, 'html' => LayoutView::render('Activation Complete', $html)];
+            }
             $codesText = implode("\n", $res['recovery_codes']);
             $html = '<div class="auth-single"><div class="auth-card">'
                 . '<h1 class="auth-title">Account Activated</h1>'

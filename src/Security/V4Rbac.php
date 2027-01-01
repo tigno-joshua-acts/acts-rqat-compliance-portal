@@ -31,9 +31,17 @@ final class V4Rbac
     /**
      * @param list<string> $roles
      */
+    public static function isSuperAdmin(array $roles): bool
+    {
+        return in_array('MIS_ADMIN', $roles, true) || in_array('SUPER_ADMIN', $roles, true);
+    }
+
+    /**
+     * @param list<string> $roles
+     */
     public static function canResetPasswordsOrTotp(array $roles): bool
     {
-        return in_array('MIS_ADMIN', $roles, true);
+        return self::isSuperAdmin($roles);
     }
 
     /**
