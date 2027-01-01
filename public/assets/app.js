@@ -417,6 +417,25 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const editProfBtn = event.target.closest('[data-roster-edit]');
+  if (editProfBtn) {
+    const off = JSON.parse(editProfBtn.getAttribute('data-roster-edit') || '{}');
+    const modal = document.getElementById('modal-roster-edit');
+    if (modal) {
+      resetModalForms(modal);
+      document.getElementById('ed-oid').value = off.officer_id || '';
+      document.getElementById('ed-hon').value = off.honorific || '';
+      document.getElementById('ed-first').value = off.first_name || '';
+      document.getElementById('ed-mid').value = off.middle_name || '';
+      document.getElementById('ed-last').value = off.last_name || '';
+      document.getElementById('ed-cred').value = off.credentials || '';
+      document.getElementById('ed-title').value = off.institutional_title || '';
+      document.getElementById('ed-desig').value = off.committee_designation || '';
+      openModal(modal, editProfBtn, document.getElementById('ed-first'));
+    }
+    return;
+  }
+
   const strBtn = event.target.closest('[data-edit-structure]');
   if (strBtn) {
     const row = JSON.parse(strBtn.getAttribute('data-edit-structure') || '{}');

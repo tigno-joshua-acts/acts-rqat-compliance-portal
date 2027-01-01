@@ -52,6 +52,7 @@ final class V4MigrationService
             'rqat_remarks_standardized' => $this->standardizeRqatRemarksTag(),
             'roles_deduplicated' => $this->deduplicateOfficerRoles(),
             'drive_links_seeded' => $this->seedDriveLinks(),
+            'officer_names_backfilled' => $this->backfillOfficerNamesAndDesignations(),
         ];
     }
 
@@ -861,5 +862,55 @@ final class V4MigrationService
                    AND r2.institute_scope IS NULL
                    AND r1.officer_role_id > r2.officer_role_id';
         return $this->pdo->exec($sql) ?: 0;
+    }
+
+    /**
+     * Populates separated name parts, honorifics, credentials, and committee designations idempotently.
+     */
+    private function backfillOfficerNamesAndDesignations(): int
+    {
+        if ($this->pdo->query("SHOW COLUMNS FROM officers LIKE 'first_name'")->fetchColumn() === false) {
+            return 0;
+        }
+        $presets = [
+            'MALIGAYA, DENNIS' => ['honorific' => 'DR.', 'first_name' => 'DENNIS', 'middle_name' => 'E.', 'last_name' => 'MALIGAYA', 'credentials' => '', 'committee_designation' => 'Chair, RQAT Compliance Steering Committee'],
+            'VALERA, IGNA ANA' => ['honorific' => 'DR.', 'first_name' => 'IGNA ANA', 'middle_name' => '', 'last_name' => 'VALERA', 'credentials' => '', 'committee_designation' => 'Vice-Chair, RQAT Compliance Steering Committee'],
+            'YAMSON, ROCLYN' => ['honorific' => 'MR.', 'first_name' => 'ROCLYN', 'middle_name' => 'B.', 'last_name' => 'YAMSON', 'credentials' => '', 'committee_designation' => 'Vice-Chair, RQAT Compliance Steering Committee'],
+            'CARANDANG, PEARL' => ['honorific' => 'MS.', 'first_name' => 'JOANE PEARL', 'middle_name' => 'G.', 'last_name' => 'CARANDANG', 'credentials' => '', 'committee_designation' => 'BSCS Program Chair, Institute of Information and Communication Technology (IICT)'],
+            'SUAREZ, ANGELO' => ['honorific' => 'MR.', 'first_name' => 'ANGELO', 'middle_name' => '', 'last_name' => 'SUAREZ', 'credentials' => '', 'committee_designation' => 'BSIS Program Chair, Institute of Information and Communication Technology (IICT)'],
+            'BUENAVENTURA, CAREN MAE' => ['honorific' => 'MS.', 'first_name' => 'CAREN MAE', 'middle_name' => '', 'last_name' => 'BUENAVENTURA', 'credentials' => '', 'committee_designation' => 'Secretariat, RQAT Compliance Steering Committee'],
+            'TIGNO, JOSHUA' => ['honorific' => 'MR.', 'first_name' => 'JOSHUA', 'middle_name' => '', 'last_name' => 'TIGNO', 'credentials' => 'CpE, MIT', 'committee_designation' => 'Secretariat, RQAT Compliance Steering Committee'],
+        ];
+        $rows = $this->pdo->query("SELECT officer_id, full_name, first_name, last_name FROM officers")->fetchAll(PDO::FETCH_ASSOC);
+        $upd = $this->pdo->prepare(
+            "UPDATE officers
+             SET first_name = ?, middle_name = ?, last_name = ?, honorific = ?, credentials = ?, committee_designation = ?
+             WHERE officer_id = ?"
+        );
+        $updated = 0;
+        foreach ($rows as $row) {
+            if (trim((string) $row['first_name']) !== '' || trim((string) $row['last_name']) !== '') {
+                continue;
+            }
+            $key = strtoupper(trim((string) $row['full_name']));
+            if (isset($presets[$key])) {
+                $p = $presets[$key];
+                $upd->execute([$p['first_name'], $p['middle_name'], $p['last_name'], $p['honorific'], $p['credentials'], $p['committee_designation'], (int) $row['officer_id']]);
+                $updated += $upd->rowCount();
+                continue;
+            }
+            if (str_contains($key, ',')) {
+                [$last, $first] = array_pad(explode(',', $key, 2), 2, '');
+                $first = trim($first);
+                $last = trim($last);
+            } else {
+                $parts = preg_split('/\s+/', $key) ?: [];
+                $last = count($parts) > 1 ? (string) array_pop($parts) : $key;
+                $first = trim(implode(' ', $parts));
+            }
+            $upd->execute([$first, '', $last, '', '', '', (int) $row['officer_id']]);
+            $updated += $upd->rowCount();
+        }
+        return $updated;
     }
 }
