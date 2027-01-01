@@ -90,6 +90,18 @@ return [
             'program_code' => 'BSIS',
             'section_id' => $secFac,
         ]);
+        TestAssert::assertContains('FACULTY', (string) ($created['eval_area'] ?? ''), 'eval_area must derive from selected section_id');
+
+        $ctrl = new \App\Http\V4PortalController($pdo);
+        $trkHtml = $ctrl->showTracker([
+            'officer_id' => $chairId,
+            'full_name' => 'Chair Tester',
+            'roles' => ['CHAIRPERSON'],
+            'csrf_token' => 'test-csrf',
+        ], []);
+        TestAssert::assertContains('id="add-section-id"', $trkHtml, 'Add Requirement modal must include Part->Area->Criterion select');
+        TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $trkHtml, 'Add Requirement modal must group Part I sections');
+        TestAssert::assertContains('<optgroup label="Part II: Program Requirements">', $trkHtml, 'Add Requirement modal must group Part II sections');
         $did = (int) $created['deliverable_id'];
 
         // Stale row_version must throw 409
