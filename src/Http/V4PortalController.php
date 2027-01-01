@@ -1682,19 +1682,30 @@ final class V4PortalController
         $curationModals = '';
         if ($isSteering) {
             $secOpts = '';
+            $secGroups = ['PART_I' => '', 'PART_II' => ''];
             $secRows = $this->pdo->query("SELECT section_id, part_type, section_code, title FROM instrument_sections WHERE section_code NOT LIKE 'SB-%' ORDER BY part_type ASC, section_order ASC")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($secRows as $sr) {
-                $secOpts .= '<option value="' . (int) $sr['section_id'] . '">' . LayoutView::e((string) $sr['part_type'] . ' • ' . (string) $sr['section_code'] . ' — ' . (string) $sr['title']) . '</option>';
+                $sId = (int) $sr['section_id'];
+                $sCode = (string) $sr['section_code'];
+                $pType = (string) $sr['part_type'];
+                $areaLbl = V4EvaluationService::officialAreaLabel($sCode);
+                $optText = $areaLbl . ' (' . $sCode . ') — ' . (string) $sr['title'];
+                $secOpts .= '<option value="' . $sId . '">' . LayoutView::e($pType . ' • ' . $sCode . ' — ' . (string) $sr['title']) . '</option>';
+                $selAttr = ($defaultSecId > 0 && $defaultSecId === $sId) ? ' selected' : '';
+                $secGroups[$pType] = ($secGroups[$pType] ?? '') . '<option value="' . $sId . '"' . $selAttr . '>' . LayoutView::e($optText) . '</option>';
             }
+            $groupedSecOpts = '<option value="">— Select Part &rarr; Area &rarr; Criterion —</option>'
+                . ($secGroups['PART_I'] !== '' ? '<optgroup label="Part I: General Requirements">' . $secGroups['PART_I'] . '</optgroup>' : '')
+                . ($secGroups['PART_II'] !== '' ? '<optgroup label="Part II: Program Requirements">' . $secGroups['PART_II'] . '</optgroup>' : '');
 
             $addModal = $this->wrapWizardModal(
                 'modal-add-task',
                 '+ Add Requirement / Execution Task',
                 'Create New CHED Deliverable or Admin Task',
-                'Choose whether this is a Documentary Requirement (DOC) or Administrative Execution Task (TSK), assign a Lead PIC, and set the target due date (Jan 9, 2027).',
+                'Select the target CHED Part, Area, and Criterion, choose Documentary (DOC) or Administrative Execution (TSK), and assign a Lead PIC.',
                 '/api/tracker/create',
                 '<input type="hidden" name="_csrf" value="' . $csrf . '">'
-                . '<input type="hidden" name="section_id" value="' . $defaultSecId . '">'
+                . '<label class="modal-label">Part &rarr; Area &rarr; Criterion<select name="section_id" id="add-section-id" class="form-select form-select-sm" required>' . $groupedSecOpts . '</select></label>'
                 . '<div class="wizard-modal-grid">'
                 . '<label class="modal-label">Task Type<select name="task_type" id="add-task-type" class="form-select form-select-sm"><option value="DOCUMENT">Documentary Requirement (DOC-...)</option><option value="EXECUTION">Administrative Execution (TSK-...)</option></select></label>'
                 . '<label id="add-code-label" class="modal-label">Doc Code (DOC-...)<input type="text" name="code" class="form-control form-control-sm" placeholder="Auto-generated if blank"></label>'
