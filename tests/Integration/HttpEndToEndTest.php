@@ -42,6 +42,14 @@ return [
             $env
         );
         TestAssert::assertTrue(is_resource($proc), 'PHP built-in server must start');
+        for ($w = 0; $w < 150; $w++) {
+            $sock = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
+            if (is_resource($sock)) {
+                fclose($sock);
+                break;
+            }
+            usleep(20000);
+        }
 
         $cookieFile = tempnam(sys_get_temp_dir(), 'rqat_v4_');
         $http = static function (string $method, string $path, array|string $body = [], bool $isJson = false) use ($port, $cookieFile): array {
