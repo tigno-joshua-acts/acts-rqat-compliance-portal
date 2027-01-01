@@ -29,6 +29,8 @@ return [
             'section_id' => $secApp,
         ]);
         $did = (int) $created['deliverable_id'];
+        $pdo->prepare("UPDATE v3_deliverables SET finalized_url = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz?usp=sharing' WHERE deliverable_id = :id")
+            ->execute(['id' => $did]);
 
         // Invalid program code must reject
         TestAssert::assertThrows(RuntimeException::class, static function () use ($tracker, $did, $officerId): void {
@@ -66,10 +68,15 @@ return [
         TestAssert::assertContains('Physical Printing Toolkit', $printHtml, 'Must render Physical Printing Toolkit');
         TestAssert::assertContains('Part I: General Requirements', $printHtml, 'Must render Part I binder title');
         TestAssert::assertContains('Master Binder Table of Contents', $printHtml, 'Must render Master Binder TOC');
+        TestAssert::assertContains('binder-section-title-page', $printHtml, 'Each section must have its own dedicated title page');
+        TestAssert::assertContains('Section Table of Contents', $printHtml, 'Each section must have its own Table of Contents page');
+        TestAssert::assertFalse(str_contains($printHtml, '&amp;bull;') || str_contains($printHtml, '&amp;mdash;'), 'Binder kit must not double-escape HTML entities');
         TestAssert::assertContains('Binder Spine Labels', $printHtml, 'Must render 2-inch and 3-inch spine labels');
         TestAssert::assertContains('Divider Tab Strips', $printHtml, 'Must render cut-out divider tab strips');
         TestAssert::assertContains('Binder Kit Multi-Program Exhibit', $printHtml, 'Must include deliverable in BSCS Part I binder');
         TestAssert::assertContains('data-print-toggle="tabs"', $printHtml, 'Must include Divider Tabs toggle in customize popover');
+        TestAssert::assertContains('data-print-toggle="qr"', $printHtml, 'Must include QR Codes toggle in customize popover');
+        TestAssert::assertContains('Official Record QR Code', $printHtml, 'Must render inline SVG QR code for official record link');
 
         $missingHtml = $ctrl->renderBinderToolkit($session, ['program' => 'BSCS', 'part' => 'PART_I', 'binder_filter' => 'missing']);
         TestAssert::assertFalse(str_contains($missingHtml, 'Binder Kit Multi-Program Exhibit'), 'Missing filter must exclude items already in BSCS binder');
@@ -77,5 +84,9 @@ return [
         $evalHtml = $ctrl->showEvaluationTool($session, ['program' => 'BSCS']);
         TestAssert::assertContains('/binder-kit/print?program=BSCS', $evalHtml, 'Evaluation tool must link to Physical Binder Kit');
         TestAssert::assertContains('data-binder-check=', $evalHtml, 'Evaluation tool expanded rows must include In Binder toggle');
+
+        $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.css');
+        TestAssert::assertFalse(str_contains($css, '@page { size: 11in 8.5in'), 'Global app.css must not hardcode landscape @page size');
+        TestAssert::assertContains('<style id="dynamic-print-page-style">@page { size: 8.5in 13in; margin: 10mm; }</style>', $printHtml, 'Binder kit must emit server-side portrait Folio @page style');
     },
 ];
