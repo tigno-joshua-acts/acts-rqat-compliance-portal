@@ -120,26 +120,38 @@ final class AuthService
         $tok = $this->inspectToken($plainToken, 'ACTIVATE');
         $oid = $tok['officer_id'];
         $ts = $now ?? time();
+        $totpRequired = $this->isTotpRequiredForOfficer($oid);
+        $cleanTotp = trim($totpCode);
+        $enrollTotp = $totpRequired || $cleanTotp !== '';
 
-        $stmt = $this->pdo->prepare('SELECT encrypted_secret, iv_b64, tag_b64 FROM auth_totp_secrets WHERE officer_id = ?');
-        $stmt->execute([$oid]);
-        $totpRow = $stmt->fetch();
-        if (!is_array($totpRow)) {
-            throw new RuntimeException('TOTP enrollment not initialized.', 400);
-        }
+        $matchedSlice = null;
+        if ($enrollTotp) {
+            $stmt = $this->pdo->prepare('SELECT encrypted_secret, iv_b64, tag_b64 FROM auth_totp_secrets WHERE officer_id = ?');
+            $stmt->execute([$oid]);
+            $totpRow = $stmt->fetch();
+            if (!is_array($totpRow)) {
+                throw new RuntimeException('TOTP enrollment not initialized.', 400);
+            }
 
-        $secret = $this->crypto->decrypt((string) $totpRow['encrypted_secret'], (string) $totpRow['iv_b64'], (string) $totpRow['tag_b64']);
-        $matchedSlice = $this->totp->verifyCodeForSecret($secret, $totpCode, $ts);
-        if ($matchedSlice === null) {
-            throw new RuntimeException('Invalid authenticator verification code.', 422);
+            $secret = $this->crypto->decrypt((string) $totpRow['encrypted_secret'], (string) $totpRow['iv_b64'], (string) $totpRow['tag_b64']);
+            $matchedSlice = $this->totp->verifyCodeForSecret($secret, $cleanTotp, $ts);
+            if ($matchedSlice === null) {
+                throw new RuntimeException('Invalid authenticator verification code.', 422);
+            }
         }
 
         $hash = password_hash($password, PASSWORD_ARGON2ID);
         $this->pdo->beginTransaction();
+        $recoveryCodes = [];
         try {
-            $this->pdo->prepare(
-                'UPDATE auth_totp_secrets SET is_verified = 1, last_used_time_slice = ? WHERE officer_id = ?'
-            )->execute([$matchedSlice, $oid]);
+            if ($enrollTotp && $matchedSlice !== null) {
+                $this->pdo->prepare(
+                    'UPDATE auth_totp_secrets SET is_verified = 1, last_used_time_slice = ? WHERE officer_id = ?'
+                )->execute([$matchedSlice, $oid]);
+                $recoveryCodes = $this->totp->regenerateRecoveryCodes($this->pdo, $oid);
+            } else {
+                $this->pdo->prepare('DELETE FROM auth_totp_secrets WHERE officer_id = ? AND is_verified = 0')->execute([$oid]);
+            }
 
             $this->pdo->prepare(
                 'INSERT INTO auth_credentials (officer_id, login_id, password_hash, is_enabled, activated_at, password_updated_at)
@@ -155,8 +167,7 @@ final class AuthService
                 throw new RuntimeException('Activation token already consumed.', 400);
             }
 
-            $recoveryCodes = $this->totp->regenerateRecoveryCodes($this->pdo, $oid);
-            $this->logAudit($oid, $oid, 'ACCOUNT_ACTIVATED', ['login_id' => $tok['login_id']], $ip);
+            $this->logAudit($oid, $oid, 'ACCOUNT_ACTIVATED', ['login_id' => $tok['login_id'], 'totp_enrolled' => $enrollTotp], $ip);
             $this->pdo->commit();
         } catch (\Throwable $e) {
             $this->pdo->rollBack();
@@ -258,7 +269,13 @@ final class AuthService
         $totpStmt = $this->pdo->prepare('SELECT is_verified FROM auth_totp_secrets WHERE officer_id = ?');
         $totpStmt->execute([$oid]);
         $hasTotp = (int) ($totpStmt->fetchColumn() ?: 0) === 1;
-        $totpState = $hasTotp ? 'PENDING_VERIFY' : 'PENDING_SETUP';
+        if ($hasTotp) {
+            $totpState = 'PENDING_VERIFY';
+        } elseif ($this->isTotpRequiredForOfficer($oid)) {
+            $totpState = 'PENDING_SETUP';
+        } else {
+            $totpState = 'SKIPPED_PIC';
+        }
 
         $this->logAudit($oid, $oid, 'LOGIN_PASSWORD_OK', ['totp_state' => $totpState], $ip);
         return [
@@ -267,6 +284,59 @@ final class AuthService
             'login_id' => (string) $row['login_id'],
             'totp_state' => $totpState,
         ];
+    }
+
+    /** @var list<string> */
+    public const TOTP_MODES = ['super_admin_only', 'steering_and_super_admin', 'all_users'];
+
+    public function getTotpEnforcementMode(): string
+    {
+        try {
+            $stmt = $this->pdo->prepare("SELECT setting_value FROM v4_system_settings WHERE setting_key = 'totp_enforcement_mode' LIMIT 1");
+            $stmt->execute();
+            $val = (string) ($stmt->fetchColumn() ?: '');
+            if (in_array($val, self::TOTP_MODES, true)) {
+                return $val;
+            }
+        } catch (\Throwable) {
+            // Table may not exist yet before migration 016
+        }
+        return 'super_admin_only';
+    }
+
+    public function setTotpEnforcementMode(string $mode, int $actorOfficerId, string $ip): void
+    {
+        if (!in_array($mode, self::TOTP_MODES, true)) {
+            throw new InvalidArgumentException('Invalid TOTP enforcement mode.', 422);
+        }
+        $this->pdo->prepare(
+            "INSERT INTO v4_system_settings (setting_key, setting_value, updated_by_officer_id)
+             VALUES ('totp_enforcement_mode', ?, ?)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by_officer_id = VALUES(updated_by_officer_id)"
+        )->execute([$mode, $actorOfficerId]);
+        $this->logAudit($actorOfficerId, $actorOfficerId, 'TOTP_POLICY_UPDATED', ['mode' => $mode], $ip);
+    }
+
+    /**
+     * @param list<string> $roles
+     */
+    public function isTotpRequiredForRoles(array $roles): bool
+    {
+        return match ($this->getTotpEnforcementMode()) {
+            'all_users' => true,
+            'steering_and_super_admin' => V4Rbac::isSuperAdmin($roles) || V4Rbac::isSteeringCommittee($roles),
+            default => V4Rbac::isSuperAdmin($roles),
+        };
+    }
+
+    public function isTotpRequiredForOfficer(int $officerId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT role_code FROM officer_roles WHERE officer_id = ? AND (valid_until IS NULL OR valid_until >= UTC_TIMESTAMP())'
+        );
+        $stmt->execute([$officerId]);
+        $roles = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        return $this->isTotpRequiredForRoles($roles);
     }
 
     public function verifySessionTotpOrRecovery(int $officerId, string $codeOrRecovery, string $ip, ?int $now = null): bool

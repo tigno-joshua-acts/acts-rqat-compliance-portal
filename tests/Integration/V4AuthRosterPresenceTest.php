@@ -59,4 +59,82 @@ return [
         $auth = new AuthService($pdo, new CryptoService(str_repeat('a', 64)), new TotpService(), new RateLimiter($pdo));
         TestAssert::assertTrue(method_exists($auth, 'loginPasswordOnly'), 'AuthService::loginPasswordOnly must exist');
     },
+    'V4AuthRosterPresenceTest::testSuperAdminTotpPolicyConfigurationAndOptionalDefault' => static function (): void {
+        $pdo = Database::pdo('test');
+
+        $crypto = new CryptoService(\App\Config\Env::get('APP_ENCRYPTION_KEY'));
+        $totp = new TotpService();
+        $limiter = new RateLimiter($pdo);
+        $auth = new AuthService($pdo, $crypto, $totp, $limiter);
+        $rosterRepo = new \App\Domain\RosterRepository($pdo);
+        $rosterCtrl = new \App\Http\RosterAdminController($rosterRepo, $auth);
+
+        TestAssert::assertTrue(V4Rbac::isSuperAdmin(['MIS_ADMIN']), 'MIS_ADMIN must be Super Admin');
+        TestAssert::assertTrue(V4Rbac::isSuperAdmin(['SUPER_ADMIN']), 'SUPER_ADMIN must be Super Admin');
+        TestAssert::assertFalse(V4Rbac::isSuperAdmin(['CHAIRPERSON']), 'CHAIRPERSON must not be Super Admin');
+        TestAssert::assertFalse(V4Rbac::isSuperAdmin(['PIC']), 'PIC must not be Super Admin');
+
+        // Default mode: super_admin_only
+        TestAssert::assertSame('super_admin_only', $auth->getTotpEnforcementMode(), 'Default TOTP mode must be super_admin_only');
+        TestAssert::assertTrue($auth->isTotpRequiredForRoles(['MIS_ADMIN']), 'Super Admin must require TOTP');
+        TestAssert::assertFalse($auth->isTotpRequiredForRoles(['CHAIRPERSON']), 'Steering non-super-admin must be optional by default');
+        TestAssert::assertFalse($auth->isTotpRequiredForRoles(['PIC']), 'PIC must be optional by default');
+
+        // Non-Super-Admin can activate WITHOUT TOTP under default mode
+        $adminId = (int) $pdo->query("SELECT officer_id FROM officer_roles WHERE role_code = 'MIS_ADMIN' LIMIT 1")->fetchColumn();
+        $picRow = $rosterRepo->findOfficerByName('CARANDANG, PEARL');
+        TestAssert::assertTrue($picRow !== null, 'Seeded PIC must exist');
+        $picId = (int) $picRow['officer_id'];
+        $pdo->prepare('DELETE FROM auth_totp_secrets WHERE officer_id = ?')->execute([$picId]);
+
+        $tok = $auth->issueToken($picId, 'pearl.optional.totp@gmail.com', 'ACTIVATE', $adminId, 3600, '127.0.0.1');
+        $act = $auth->completeActivation($tok, 'OptionalTotpPass!2027', '', '127.0.0.1');
+        TestAssert::assertSame([], $act['recovery_codes'], 'Optional password-only activation should not mint recovery codes');
+
+        $loginOpt = $auth->loginPasswordOnly('pearl.optional.totp@gmail.com', 'OptionalTotpPass!2027', '127.0.0.1');
+        TestAssert::assertSame('SKIPPED_PIC', $loginOpt['totp_state'], 'Non-Super-Admin without TOTP should skip forced TOTP setup by default');
+
+        // Non-Super-Admin cannot access or change TOTP policy
+        TestAssert::assertThrows(RuntimeException::class, static function () use ($rosterCtrl, $picId): void {
+            $rosterCtrl->handleTotpPolicy([
+                'officer_id' => $picId,
+                'csrf_token' => 'tok',
+                'roles' => ['CHAIRPERSON'],
+                'step_up_age_seconds' => 10,
+            ], ['_csrf' => 'tok', 'totp_enforcement_mode' => 'all_users'], '127.0.0.1');
+        });
+
+        $chairRosterHtml = $rosterCtrl->showRoster([
+            'officer_id' => $picId,
+            'csrf_token' => 'tok',
+            'full_name' => 'Chair User',
+            'roles' => ['CHAIRPERSON'],
+            'step_up_age_seconds' => 10,
+        ]);
+        TestAssert::assertTrue(!str_contains($chairRosterHtml, '/roster/totp-policy'), 'Non-Super-Admin must not see TOTP policy form');
+
+        // Super Admin sees TOTP policy form and can update it
+        $adminRosterHtml = $rosterCtrl->showRoster([
+            'officer_id' => $adminId,
+            'csrf_token' => 'tok',
+            'full_name' => 'Super Admin',
+            'roles' => ['MIS_ADMIN'],
+            'step_up_age_seconds' => 10,
+        ]);
+        TestAssert::assertContains('/roster/totp-policy', $adminRosterHtml, 'Super Admin must see TOTP policy form');
+
+        $res = $rosterCtrl->handleTotpPolicy([
+            'officer_id' => $adminId,
+            'csrf_token' => 'tok',
+            'full_name' => 'Super Admin',
+            'roles' => ['MIS_ADMIN'],
+            'step_up_age_seconds' => 10,
+        ], ['_csrf' => 'tok', 'totp_enforcement_mode' => 'all_users'], '127.0.0.1');
+        TestAssert::assertSame(200, $res['status']);
+        TestAssert::assertSame('all_users', $auth->getTotpEnforcementMode());
+        TestAssert::assertTrue($auth->isTotpRequiredForRoles(['PIC']), 'Under all_users, PIC must require TOTP');
+
+        // Reset back to default super_admin_only
+        $auth->setTotpEnforcementMode('super_admin_only', $adminId, '127.0.0.1');
+    },
 ];

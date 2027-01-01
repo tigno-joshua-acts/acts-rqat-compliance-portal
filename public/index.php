@@ -125,7 +125,7 @@ try {
 
     // V4 TOTP Gate enforcement
     $totpState = (string) ($session['totp_state'] ?? 'VERIFIED');
-    if ($totpState === 'SKIPPED_PIC' && \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? [])) {
+    if ($totpState === 'SKIPPED_PIC' && $authSvc->isTotpRequiredForRoles($session['roles'] ?? [])) {
         $sessions->updateTotpState((int) $session['session_id'], 'PENDING_SETUP', false);
         $totpState = 'PENDING_SETUP';
     }
@@ -261,6 +261,8 @@ try {
         $send($rosterCtrl->handleDeactivate($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/roles' && $method === 'POST') {
         $send($rosterCtrl->handleRoles($session, $_POST));
+    } elseif ($uriPath === '/roster/totp-policy' && $method === 'POST') {
+        $send($rosterCtrl->handleTotpPolicy($session, $_POST, $ip));
     } elseif ($uriPath === '/tracker/print' && $method === 'GET') {
         echo $v4Ctrl->renderPrintTracker($session, $_GET);
     } elseif ($uriPath === '/instrument/print' && $method === 'GET') {
