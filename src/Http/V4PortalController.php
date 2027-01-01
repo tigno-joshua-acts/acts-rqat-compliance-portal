@@ -161,9 +161,9 @@ final class V4PortalController
                 . '<td><a href="/tracker?officer_id=' . $pOid . '">' . LayoutView::personChip((string) $pp['full_name']) . '</a></td>'
                 . '<td class="col-progress"><div class="progress-track" role="progressbar" aria-valuenow="' . $pct . '" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill ' . $fillCls . '" data-width="' . $pct . '%"></div></div></td>'
                 . '<td class="num-cell">' . (int) $pp['finalized_items'] . ' / ' . (int) $pp['total_items'] . ' (' . $pct . '%)</td>'
-                . '<td class="num-cell">' . ($coOwned > 0 ? '<span class="badge-acts badge-neutral">+' . $coOwned . ' Co-PIC</span>' : '&mdash;') . '</td>'
-                . '<td><span class="badge-acts badge-info">' . (int) $pp['review_items'] . ' For Review</span></td>'
-                . '<td class="num-cell">' . ($dueJan9 > 0 ? '<span class="badge-acts badge-warn">' . $dueJan9 . ' Due</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
+                . '<td class="text-center">' . ($coOwned > 0 ? '<span class="badge-acts badge-neutral">+' . $coOwned . '</span>' : '<span class="muted-sm">&mdash;</span>') . '</td>'
+                . '<td class="text-center"><span class="badge-acts badge-info">' . (int) $pp['review_items'] . '</span></td>'
+                . '<td class="text-center">' . ($dueJan9 > 0 ? '<span class="badge-acts badge-warn">' . $dueJan9 . '</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
                 . '</tr>';
         }
 
@@ -227,26 +227,42 @@ final class V4PortalController
 
         $bottomGrid = '<section class="bottom-grid" aria-label="Officer Progress and Team Insights">'
             . '<div class="panel-card"><div class="panel-header"><h2>Per-Person Completion &amp; Workload</h2><span class="badge-acts badge-neutral">Live Rollup</span></div>'
-            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Progress</th><th scope="col">Finalized</th><th scope="col">Co-PIC</th><th scope="col">In Review</th><th scope="col">Due &le; Jan 9</th></tr></thead><tbody>'
+            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Progress</th><th scope="col">Finalized</th><th scope="col" class="text-center">Co-PIC</th><th scope="col" class="text-center">In Review</th><th scope="col" class="text-center">Due &le; Jan 9</th></tr></thead><tbody>'
             . $personRows . '</tbody></table></div></div>'
             . '<div class="panel-card"><div class="panel-header"><h2>Live Team Insights</h2><span class="badge-acts badge-info">Recent Updates</span></div>'
             . '<div class="panel-body">' . $feedFilterBar . '<div class="insights-feed insights-feed-scroll" id="dash-insights-feed">' . $feedHtml . '</div>' . $feedMoreBtn . '</div></div>'
             . '</section>';
 
         $modeTabs = '<div class="dash-mode-tabs" role="tablist" aria-label="Dashboard KPI Modes">'
-            . '<button type="button" class="dash-mode-tab is-active" role="tab" aria-selected="true" data-dash-mode-tab="execution">Execution &amp; PIC Workload</button>'
-            . '<button type="button" class="dash-mode-tab" role="tab" aria-selected="false" data-dash-mode-tab="programs">Program Readiness</button>'
-            . ($isSteer ? '<button type="button" class="dash-mode-tab" role="tab" aria-selected="false" data-dash-mode-tab="steering">Steering Review &amp; Audit</button>' : '')
+            . '<button type="button" id="tab-dash-execution" class="dash-mode-tab is-active" role="tab" aria-selected="true" aria-controls="panel-dash-execution" data-dash-mode-tab="execution">Execution &amp; PIC Workload</button>'
+            . '<button type="button" id="tab-dash-programs" class="dash-mode-tab" role="tab" aria-selected="false" aria-controls="panel-dash-programs" data-dash-mode-tab="programs">Program Readiness</button>'
+            . ($isSteer ? '<button type="button" id="tab-dash-steering" class="dash-mode-tab" role="tab" aria-selected="false" aria-controls="panel-dash-steering" data-dash-mode-tab="steering">Steering Review &amp; Audit</button>' : '')
             . '</div>';
 
-        $execPanel = '<div class="dash-mode-panel" data-dash-mode-panel="execution">'
+        $execPanel = '<div id="panel-dash-execution" class="dash-mode-panel" role="tabpanel" aria-labelledby="tab-dash-execution" data-dash-mode-panel="execution">'
             . $prioCard
             . $kpiStrip
             . $bottomGrid
             . '</div>';
 
-        $progPanel = '<div class="dash-mode-panel" data-dash-mode-panel="programs" hidden>'
+        $binderRows = '';
+        foreach ($data['programs'] as $pCode => $p) {
+            $bPct = (float) ($p['binder_pct'] ?? 0.0);
+            $bIn = (int) ($p['binder_in'] ?? 0);
+            $bTot = (int) ($p['binder_total'] ?? 0);
+            $bCls = $bPct >= 75 ? 'bar-fill-ok' : ($bPct >= 40 ? 'bar-fill-warn' : 'bar-fill-err');
+            $binderRows .= '<div class="bar-row">'
+                . '<a href="/binder-kit/print?program=' . LayoutView::e($pCode) . '"><strong>' . LayoutView::e($pCode) . '</strong></a>'
+                . '<div class="bar-track"><div class="bar-fill ' . $bCls . '" data-width="' . $bPct . '%"></div></div>'
+                . '<span class="bar-pct">' . $bIn . '/' . $bTot . '</span>'
+                . '</div>';
+        }
+        $binderCard = '<div class="panel-card mt-md"><div class="panel-header"><h2>Physical Binder Readiness (In Binder Tracking)</h2><a class="btn-acts btn-acts-outline btn-acts-sm" href="/binder-kit/print?program=BSCS">Open Binder Kit &rarr;</a></div>'
+            . '<div class="panel-body"><div class="bar-list">' . $binderRows . '</div></div></div>';
+
+        $progPanel = '<div id="panel-dash-programs" class="dash-mode-panel" role="tabpanel" aria-labelledby="tab-dash-programs" data-dash-mode-panel="programs" hidden>'
             . '<section class="charts-grid" aria-label="Program and Attention Charts">' . $programChartCard . $overseerOrBars . '</section>'
+            . $binderCard
             . '</div>';
 
         $steerPanel = '';
@@ -271,40 +287,41 @@ final class V4PortalController
             $slaRows = '';
             foreach ($gs['stale_review_list'] as $sr) {
                 $hrs = max(0, (int) ($sr['hours_waiting'] ?? 0));
-                $slaBadge = $hrs >= 48 ? '<span class="badge-acts badge-err">' . $hrs . 'h waiting</span>' : '<span class="badge-acts badge-info">' . $hrs . 'h</span>';
+                $waitText = $hrs === 0 ? '&lt; 1h' : ($hrs . 'h');
+                $slaBadge = $hrs >= 48 ? '<span class="badge-acts badge-err">' . $hrs . 'h waiting</span>' : '<span class="badge-acts badge-info">' . $waitText . '</span>';
                 $slaRows .= '<tr>'
                     . '<td><span class="mono-code">' . LayoutView::e((string) ($sr['doc_code'] ?: $sr['item_code'])) . '</span></td>'
                     . '<td><strong>' . LayoutView::e((string) $sr['required_artifact']) . '</strong><div class="muted-sm">' . LayoutView::e((string) ($sr['lead_name'] ?? 'Unassigned')) . '</div></td>'
-                    . '<td>' . $slaBadge . '</td>'
-                    . '<td><a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e((string) $sr['target_url']) . '">Review &rarr;</a></td>'
+                    . '<td class="text-center">' . $slaBadge . '</td>'
+                    . '<td class="text-center"><a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e((string) $sr['target_url']) . '">Review &rarr;</a></td>'
                     . '</tr>';
             }
             if ($slaRows === '') {
-                $slaRows = '<tr><td colspan="4" class="muted-sm">No deliverables currently awaiting review.</td></tr>';
+                $slaRows = '<tr><td colspan="4" class="text-center muted-sm">No deliverables currently awaiting review.</td></tr>';
             }
             $slaCard = '<div class="panel-card"><div class="panel-header"><h2>Gate SLA &amp; Review Bottlenecks</h2><span class="badge-acts badge-warn">Oldest For Review</span></div>'
-                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Deliverable / Lead PIC</th><th>Wait Time</th><th>Action</th></tr></thead><tbody>'
+                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Deliverable / Lead PIC</th><th class="text-center">Wait Time</th><th class="text-center">Action</th></tr></thead><tbody>'
                 . $slaRows . '</tbody></table></div></div>';
 
             $steerRows = '';
             foreach ($data['steering_activity'] as $sa) {
                 $steerRows .= '<tr>'
                     . '<td>' . LayoutView::personChip((string) $sa['full_name']) . '</td>'
-                    . '<td class="num-cell">' . (int) $sa['review_insights'] . '</td>'
-                    . '<td class="num-cell">' . (int) $sa['blockers_flagged'] . '</td>'
-                    . '<td class="num-cell">' . (int) $sa['findings_resolved'] . '</td>'
-                    . '<td class="num-cell">' . (int) $sa['audit_actions'] . '</td>'
-                    . '<td class="num-cell"><strong>' . (int) $sa['total_actions'] . '</strong></td>'
+                    . '<td class="text-center">' . (int) $sa['review_insights'] . '</td>'
+                    . '<td class="text-center">' . (int) $sa['blockers_flagged'] . '</td>'
+                    . '<td class="text-center">' . (int) $sa['findings_resolved'] . '</td>'
+                    . '<td class="text-center">' . (int) $sa['audit_actions'] . '</td>'
+                    . '<td class="text-center"><strong>' . (int) $sa['total_actions'] . '</strong></td>'
                     . '</tr>';
             }
             if ($steerRows === '') {
-                $steerRows = '<tr><td colspan="6" class="muted-sm">No Steering Committee activity recorded yet.</td></tr>';
+                $steerRows = '<tr><td colspan="6" class="text-center muted-sm">No Steering Committee activity recorded yet.</td></tr>';
             }
             $steerCard = '<div class="panel-card"><div class="panel-header"><h2>Steering Committee Review &amp; Audit Leaderboard</h2><span class="badge-acts badge-info">By Initiator</span></div>'
-                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Officer</th><th class="num-cell">Insights</th><th class="num-cell">Blockers</th><th class="num-cell">Resolved</th><th class="num-cell">Audits</th><th class="num-cell">Total</th></tr></thead><tbody>'
+                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Officer</th><th class="text-center">Insights</th><th class="text-center">Blockers</th><th class="text-center">Resolved</th><th class="text-center">Audits</th><th class="text-center">Total</th></tr></thead><tbody>'
                 . $steerRows . '</tbody></table></div></div>';
 
-            $steerPanel = '<div class="dash-mode-panel" data-dash-mode-panel="steering" hidden>'
+            $steerPanel = '<div id="panel-dash-steering" class="dash-mode-panel" role="tabpanel" aria-labelledby="tab-dash-steering" data-dash-mode-panel="steering" hidden>'
                 . $steerKpiStrip
                 . '<section class="bottom-grid" aria-label="Gate SLA and Steering Leaderboard">' . $slaCard . $steerCard . '</section>'
                 . '</div>';

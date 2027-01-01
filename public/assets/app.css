@@ -748,7 +748,9 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
 
 .insights-feed { display: flex; flex-direction: column; gap: 0.65rem; }
 .insights-controls { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
-.insights-author-select { max-width: 190px; }
+.insights-author-select { max-width: 190px; height: 28px; padding: 0.15rem 0.55rem; font-size: 0.76rem; }
+.text-center { text-align: center !important; }
+.col-progress { min-width: 110px; }
 .dash-mode-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.85rem 0 1rem; border-bottom: 2px solid var(--border); padding-bottom: 0.5rem; }
 .dash-mode-tab {
   appearance: none; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
