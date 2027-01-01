@@ -41,14 +41,35 @@ final class V4DashboardService
         $overallPct = $tot > 0 ? round(($pts / $tot) * 100, 1) : 0.0;
 
         $evalSvc = new V4EvaluationService($this->pdo);
+        $binderStatsStmt = $this->pdo->query(
+            "SELECT m.program_code,
+                    COUNT(DISTINCT m.deliverable_id) AS total_items,
+                    COUNT(DISTINCT CASE WHEN bc.in_binder = 1 THEN m.deliverable_id END) AS in_binder_items
+             FROM v4_deliverable_criteria_map m
+             INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id AND d.archived_at IS NULL
+             LEFT JOIN v4_binder_checks bc ON bc.deliverable_id = m.deliverable_id AND bc.program_code = m.program_code
+             GROUP BY m.program_code"
+        );
+        $binderMap = [];
+        foreach ($binderStatsStmt->fetchAll(PDO::FETCH_ASSOC) as $bs) {
+            $binderMap[(string) $bs['program_code']] = [
+                'total' => (int) $bs['total_items'],
+                'in_binder' => (int) $bs['in_binder_items'],
+            ];
+        }
         $programs = [];
         foreach (V4EvaluationService::PROGRAMS as $p) {
             $tree = $evalSvc->getProgramEvaluationTree($p);
+            $bStat = $binderMap[$p] ?? ['total' => 0, 'in_binder' => 0];
+            $bPct = $bStat['total'] > 0 ? round(($bStat['in_binder'] / $bStat['total']) * 100, 1) : 0.0;
             $programs[$p] = [
                 'program_code' => $p,
                 'pct' => $tree['program_pct'],
                 'complied' => $tree['complied_criteria'],
                 'total' => $tree['total_criteria'],
+                'binder_in' => $bStat['in_binder'],
+                'binder_total' => $bStat['total'],
+                'binder_pct' => $bPct,
             ];
         }
 
@@ -124,7 +145,7 @@ final class V4DashboardService
                         SUM(CASE WHEN c.tag = 'Blocker / Issue' THEN 1 ELSE 0 END) AS blockers_flagged,
                         SUM(CASE WHEN c.tag = 'System Audit' AND c.body LIKE 'Resolved finding%' THEN 1 ELSE 0 END) AS findings_resolved,
                         SUM(CASE WHEN c.tag = 'System Audit' THEN 1 ELSE 0 END) AS audit_actions,
-                        COUNT(c.comment_id) AS total_actions
+                        SUM(CASE WHEN c.tag IN ('Review Insight', 'Blocker / Issue', 'System Audit') THEN 1 ELSE 0 END) AS total_actions
                  FROM officers o
                  LEFT JOIN v4_deliverable_comments c ON c.officer_id = o.officer_id AND c.archived_at IS NULL
                  WHERE o.is_active = 1

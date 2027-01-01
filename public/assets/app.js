@@ -693,6 +693,17 @@ function applyDashInsightsFilters() {
 
 document.querySelector('[data-insight-author-filter]')?.addEventListener('change', applyDashInsightsFilters);
 
+document.querySelector('.dash-mode-tabs')?.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const tabs = Array.from(document.querySelectorAll('[data-dash-mode-tab]'));
+  const idx = tabs.indexOf(document.activeElement);
+  if (idx < 0 || tabs.length < 2) return;
+  e.preventDefault();
+  const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  next.focus();
+  next.click();
+});
+
 document.getElementById('str-primary-sec')?.addEventListener('change', (ev) => {
   const sel = ev.target;
   const val = sel.value;
