@@ -187,11 +187,43 @@ final class V4EvaluationService
              ORDER BY (d.archived_at IS NOT NULL) ASC, (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
         );
         $stmt->execute([$programCode]);
+        $rows = $this->attachMappedSectionIds($stmt->fetchAll(PDO::FETCH_ASSOC));
         $grouped = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        foreach ($rows as $r) {
             $grouped[(int) $r['section_id']][] = $r;
         }
         return $grouped;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<array<string, mixed>>
+     */
+    private function attachMappedSectionIds(array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+        $ids = array_values(array_unique(array_map(static fn (array $r): int => (int) $r['deliverable_id'], $rows)));
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $mStmt = $this->pdo->prepare("SELECT deliverable_id, section_id FROM v4_deliverable_criteria_map WHERE deliverable_id IN ($in) ORDER BY section_id ASC");
+        $mStmt->execute($ids);
+        $map = [];
+        foreach ($mStmt->fetchAll(PDO::FETCH_ASSOC) as $mr) {
+            $did = (int) $mr['deliverable_id'];
+            $sid = (int) $mr['section_id'];
+            if (!isset($map[$did])) {
+                $map[$did] = [];
+            }
+            if (!in_array($sid, $map[$did], true)) {
+                $map[$did][] = $sid;
+            }
+        }
+        foreach ($rows as &$r) {
+            $r['mapped_section_ids'] = $map[(int) $r['deliverable_id']] ?? [];
+        }
+        unset($r);
+        return $rows;
     }
 
     /**
@@ -257,7 +289,7 @@ final class V4EvaluationService
              ORDER BY (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
         );
         $dStmt->execute($params);
-        $tasks = $dStmt->fetchAll(PDO::FETCH_ASSOC);
+        $tasks = $this->attachMappedSectionIds($dStmt->fetchAll(PDO::FETCH_ASSOC));
 
         $delivIds = array_map(static fn (array $t): int => (int) $t['deliverable_id'], $tasks);
         $comments = [];

@@ -1529,12 +1529,14 @@ final class V4PortalController
             'finalized_url' => (string) ($r['finalized_url'] ?? ''),
             'completion_note' => (string) ($r['completion_note'] ?? ''),
             'title' => (string) $r['required_artifact'],
+            'requirement_description' => (string) ($r['requirement_description'] ?? ''),
             'eval_area' => (string) ($r['eval_area'] ?? ''),
             'program_scope' => (string) ($r['program_scope'] ?? 'BSCS'),
             'doc_code' => (string) ($r['doc_code'] ?? ''),
             'finding_summary' => (string) ($r['finding_summary'] ?? ''),
             'target_gate_date' => (string) ($r['target_gate_date'] ?? '2027-01-09'),
             'section_id' => $contextSectionId,
+            'mapped_section_ids' => array_values(array_map('intval', $r['mapped_section_ids'] ?? ($contextSectionId > 0 ? [$contextSectionId] : []))),
         ], JSON_THROW_ON_ERROR));
 
         $isArchived = !empty($r['archived_at']);
@@ -1681,22 +1683,24 @@ final class V4PortalController
         $addModal = '';
         $curationModals = '';
         if ($isSteering) {
-            $secOpts = '';
             $secGroups = ['PART_I' => '', 'PART_II' => ''];
+            $secGroupsPlain = ['PART_I' => '', 'PART_II' => ''];
             $secRows = $this->pdo->query("SELECT section_id, part_type, section_code, title FROM instrument_sections WHERE section_code NOT LIKE 'SB-%' ORDER BY part_type ASC, section_order ASC")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($secRows as $sr) {
                 $sId = (int) $sr['section_id'];
                 $sCode = (string) $sr['section_code'];
                 $pType = (string) $sr['part_type'];
                 $areaLbl = V4EvaluationService::officialAreaLabel($sCode);
-                $optText = $areaLbl . ' (' . $sCode . ') — ' . (string) $sr['title'];
-                $secOpts .= '<option value="' . $sId . '">' . LayoutView::e($pType . ' • ' . $sCode . ' — ' . (string) $sr['title']) . '</option>';
+                $optText = LayoutView::e($areaLbl . ' (' . $sCode . ') — ' . (string) $sr['title']);
                 $selAttr = ($defaultSecId > 0 && $defaultSecId === $sId) ? ' selected' : '';
-                $secGroups[$pType] = ($secGroups[$pType] ?? '') . '<option value="' . $sId . '"' . $selAttr . '>' . LayoutView::e($optText) . '</option>';
+                $secGroups[$pType] = ($secGroups[$pType] ?? '') . '<option value="' . $sId . '"' . $selAttr . '>' . $optText . '</option>';
+                $secGroupsPlain[$pType] = ($secGroupsPlain[$pType] ?? '') . '<option value="' . $sId . '">' . $optText . '</option>';
             }
             $groupedSecOpts = '<option value="">— Select Part &rarr; Area &rarr; Criterion —</option>'
                 . ($secGroups['PART_I'] !== '' ? '<optgroup label="Part I: General Requirements">' . $secGroups['PART_I'] . '</optgroup>' : '')
                 . ($secGroups['PART_II'] !== '' ? '<optgroup label="Part II: Program Requirements">' . $secGroups['PART_II'] . '</optgroup>' : '');
+            $groupedSecOptsMulti = ($secGroupsPlain['PART_I'] !== '' ? '<optgroup label="Part I: General Requirements">' . $secGroupsPlain['PART_I'] . '</optgroup>' : '')
+                . ($secGroupsPlain['PART_II'] !== '' ? '<optgroup label="Part II: Program Requirements">' . $secGroupsPlain['PART_II'] . '</optgroup>' : '');
 
             $addModal = $this->wrapWizardModal(
                 'modal-add-task',
@@ -1710,7 +1714,8 @@ final class V4PortalController
                 . '<label class="modal-label">Task Type<select name="task_type" id="add-task-type" class="form-select form-select-sm"><option value="DOCUMENT">Documentary Requirement (DOC-...)</option><option value="EXECUTION">Administrative Execution (TSK-...)</option></select></label>'
                 . '<label id="add-code-label" class="modal-label">Doc Code (DOC-...)<input type="text" name="code" class="form-control form-control-sm" placeholder="Auto-generated if blank"></label>'
                 . '</div>'
-                . '<label class="modal-label">Title / Description<input type="text" name="title" class="form-control form-control-sm" placeholder="Clear, specific requirement or action title" required></label>'
+                . '<label class="modal-label">Title<input type="text" name="title" class="form-control form-control-sm" placeholder="Clear, specific requirement or action title" required></label>'
+                . '<label class="modal-label">Description (Optional)<textarea name="requirement_description" id="add-desc" rows="2" class="form-control form-control-sm" placeholder="Exact exhibit, policy, or evidence criteria..."></textarea></label>'
                 . '<div class="wizard-modal-grid">'
                 . '<label class="modal-label">Program<select name="program_code" class="form-select form-select-sm">' . $this->optList(['BSCS' => 'BSCS', 'BSEMC' => 'BSEMC', 'BSIS' => 'BSIS', 'INSTITUTIONAL' => 'All Programs'], $defaultProg) . '</select></label>'
                 . '<label class="modal-label">Assigned PIC<select name="lead_officer_id" class="form-select form-select-sm">' . $picOpts . '</select></label>'
@@ -1741,8 +1746,9 @@ final class V4PortalController
                 . '</div>'
                 . '<label class="modal-label">Part / Area Label<input type="text" name="eval_area" id="str-area" class="form-control form-control-sm"></label>'
                 . '<label class="modal-label">Required Artifact / Title<textarea name="required_artifact" id="str-art" rows="2" class="form-control form-control-sm" required></textarea></label>'
+                . '<label class="modal-label">Description<textarea name="requirement_description" id="str-desc" rows="3" class="form-control form-control-sm" placeholder="Exact exhibit, policy, or evidence criteria..."></textarea></label>'
                 . '<label class="modal-label">Finding / Observation Summary<textarea name="finding_summary" id="str-find" rows="2" class="form-control form-control-sm"></textarea></label>'
-                . '<label class="modal-label">Mapped Criteria (Ctrl/Cmd+Click to select)<select name="section_ids[]" id="str-secs" multiple size="5" class="form-select form-select-sm">' . $secOpts . '</select></label>',
+                . '<label class="modal-label">Mapped Part &rarr; Area &rarr; Criteria (Ctrl/Cmd+Click to select)<select name="section_ids[]" id="str-secs" multiple size="6" class="form-select form-select-sm">' . $groupedSecOptsMulti . '</select></label>',
                 'Save Structure Changes'
             ) . $this->wrapWizardModal(
                 'modal-archive-deliverable',
