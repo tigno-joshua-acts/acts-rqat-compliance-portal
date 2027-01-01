@@ -110,21 +110,22 @@ jobs:
           fi
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             "${REMOTE_USER}@${REMOTE_HOST}" \
-            "test -f \"\$HOME/secrets/rqat/.env.${APP_ENV_SHORT}\" || { echo 'ERROR: Missing \$HOME/secrets/rqat/.env.${APP_ENV_SHORT}' >&2; exit 1; }"
+            "ENV_FILE=\"\$HOME/secrets/rqat/.env.${APP_ENV_SHORT}\"; test -f \"\$ENV_FILE\" || { echo 'ERROR: Missing '\"\$ENV_FILE\" >&2; exit 1; }; chmod 600 \"\$ENV_FILE\""
 
-      - name: Pre-migration DB backup on remote host
+      - name: Pre-migration code & DB backup on remote host
         run: |
           set -euo pipefail
           PORT="${REMOTE_PORT:-22}"
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             "${REMOTE_USER}@${REMOTE_HOST}" \
-            "bash -s -- '${APP_ENV_SHORT}'" <<'REMOTE_BACKUP'
+            "bash -s -- '${APP_ENV_SHORT}' '${TARGET_PATH}'" <<'REMOTE_BACKUP'
           set -euo pipefail
           ENV_SHORT="$1"
+          TARGET_PATH="$2"
           ENV_FILE="$HOME/secrets/rqat/.env.${ENV_SHORT}"
           read_env() {
             local key="$1"
-            grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+            grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
           }
           DB_HOST="$(read_env DB_HOST || true)"
           DB_PORT="$(read_env DB_PORT || true)"
@@ -137,10 +138,34 @@ jobs:
             exit 1
           fi
           mkdir -p "$HOME/backups/rqat"
-          BACKUP_FILE="$HOME/backups/rqat/${ENV_SHORT}_$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-          MYSQL_PWD="$DB_PASS" mysqldump \
-            -h "${DB_HOST:-127.0.0.1}" -P "${DB_PORT:-3306}" -u "$DB_USER" \
+          chmod 700 "$HOME/backups" "$HOME/backups/rqat" 2>/dev/null || true
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+
+          if [ -d "$TARGET_PATH" ] && [ -n "$(ls -A "$TARGET_PATH" 2>/dev/null)" ]; then
+            CODE_BACKUP="$HOME/backups/rqat/${ENV_SHORT}_code_${TS}.tar.gz"
+            tar --exclude='storage/logs' --exclude='*.log' -czf "$CODE_BACKUP" -C "$TARGET_PATH" .
+            chmod 600 "$CODE_BACKUP"
+            ls -1t "$HOME/backups/rqat/${ENV_SHORT}_code_"*.tar.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
+            echo "PASS: Pre-deploy code backup created at $CODE_BACKUP"
+          fi
+
+          MYCNF="$(mktemp)"
+          trap 'rm -f "$MYCNF"' EXIT
+          chmod 600 "$MYCNF"
+          DB_PASS_ESC="${DB_PASS//\\/\\\\}"
+          DB_PASS_ESC="${DB_PASS_ESC//\"/\\\"}"
+          {
+            printf '[client]\n'
+            printf 'host="%s"\n' "${DB_HOST:-127.0.0.1}"
+            printf 'port=%s\n' "${DB_PORT:-3306}"
+            printf 'user="%s"\n' "$DB_USER"
+            printf 'password="%s"\n' "$DB_PASS_ESC"
+          } > "$MYCNF"
+
+          BACKUP_FILE="$HOME/backups/rqat/${ENV_SHORT}_${TS}.sql.gz"
+          mysqldump --defaults-extra-file="$MYCNF" \
             --single-transaction --quick --no-tablespaces "$DB_NAME" | gzip -c > "$BACKUP_FILE"
+          chmod 600 "$BACKUP_FILE"
           test -s "$BACKUP_FILE" || { echo "ERROR: Backup file is empty: $BACKUP_FILE" >&2; exit 1; }
           ls -1t "$HOME/backups/rqat/${ENV_SHORT}_"*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
           echo "PASS: Pre-migration backup created at $BACKUP_FILE"
@@ -175,7 +200,7 @@ jobs:
           PORT="${REMOTE_PORT:-22}"
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             "${REMOTE_USER}@${REMOTE_HOST}" \
-            "php '${TARGET_PATH}/scripts/migrate.php' --env='${APP_ENV_SHORT}' && APP_ENV='${APP_ENV_SHORT}' php '${TARGET_PATH}/scripts/check_data_integrity.php'"
+            "php '${TARGET_PATH}/scripts/migrate.php' --env='${APP_ENV_SHORT}' && APP_ENV='${APP_ENV_SHORT}' php '${TARGET_PATH}/scripts/check_data_integrity.php' && php -r 'if (function_exists(\"opcache_reset\")) { @opcache_reset(); }' >/dev/null 2>&1 || true"
 
       - name: Post-deploy HTTP & security header smoke
         run: |
@@ -192,6 +217,9 @@ jobs:
           for h in x-frame-options x-content-type-options content-security-policy referrer-policy; do
             echo "$HEADERS" | grep -iq "^${h}:" || { echo "::error::Missing security header: ${h}"; exit 1; }
           done
+          if ! echo "$HEADERS" | grep -iq "^strict-transport-security:"; then
+            echo "::warning::Missing recommended security header: strict-transport-security"
+          fi
           echo "PASS: $SMOKE_URL returned 200 with required security headers."
 
       - name: Clean up SSH key
