@@ -2,18 +2,18 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4MigrationService;
-use App\Domain\V4TrackerService;
-use App\Http\V4PortalController;
+use App\Domain\EvaluationService;
+use App\Domain\MigrationService;
+use App\Domain\TrackerService;
+use App\Http\PortalController;
 
 return [
-    'V4BinderToolkitTest::testPerProgramBinderTrackingAndPrintToolkit' => static function (): void {
+    'BinderToolkitTest::testPerProgramBinderTrackingAndPrintToolkit' => static function (): void {
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
         $officers = $tracker->listActiveOfficers();
         $officerId = (int) $officers[0]['officer_id'];
         $secApp = (int) $pdo->query("SELECT section_id FROM instrument_sections WHERE section_code = 'APPLICATION' LIMIT 1")->fetchColumn();
@@ -56,7 +56,7 @@ return [
         // Mark back on for print toolkit filter verification
         $tracker->setBinderCheck($did, 'BSCS', true, $officerId);
 
-        $ctrl = new V4PortalController($pdo);
+        $ctrl = new PortalController($pdo);
         $session = [
             'officer_id' => $officerId,
             'full_name' => 'Chair Tester',
@@ -81,9 +81,9 @@ return [
         TestAssert::assertContains('binder-req-title', $printHtml, 'Must render requirement title with prominent binder-req-title class');
         TestAssert::assertContains('Official Record QR Code', $printHtml, 'Must render inline SVG QR code for official record link');
         TestAssert::assertFalse(str_contains($printHtml, 'style="width:24px"'), 'Binder tables must use data-driven percentage widths rather than hardcoded px widths');
-        TestAssert::assertTrue((bool) preg_match('/<th[^>]*style="width:\d+(\.\d+)?%"/', $printHtml), 'Binder tables must apply computed percentage column widths');
+        TestAssert::assertTrue((bool) preg_match('/<th[^>]*data-base-width="\d+(?:\.\d+)?"/', $printHtml), 'Binder tables must apply computed percentage column widths');
         TestAssert::assertContains('data-binder-primary-col', $printHtml, 'Primary narrative/criterion columns must be marked data-binder-primary-col');
-        if (preg_match('/data-binder-primary-col[^>]*style="width:(\d+(?:\.\d+)?)%"/', $printHtml, $m)) {
+        if (preg_match('/data-binder-primary-col="1" data-base-width="(\d+(?:\.\d+)?)"/', $printHtml, $m)) {
             TestAssert::assertTrue((float) $m[1] >= 48.0, 'Master TOC Part -> Area -> Criterion column must get >= 48% width, got ' . $m[1] . '%');
         }
 
@@ -96,6 +96,7 @@ return [
 
         $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.css');
         TestAssert::assertFalse(str_contains($css, '@page { size: 11in 8.5in'), 'Global app.css must not hardcode landscape @page size');
-        TestAssert::assertContains('<style id="dynamic-print-page-style">@page { size: 8.5in 13in; margin: 10mm; }</style>', $printHtml, 'Binder kit must emit server-side portrait Folio @page style');
+        TestAssert::assertContains('@page folio-portrait { size: 8.5in 13in; margin: 10mm; }', $css, 'app.css must define CSP-safe @page folio-portrait rule');
+        TestAssert::assertContains('is-paper-folio is-orient-portrait', $printHtml, 'Binder kit must default to portrait Folio sheet classes');
     },
 ];

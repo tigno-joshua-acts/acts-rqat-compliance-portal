@@ -3,12 +3,14 @@ declare(strict_types=1);
 
 namespace App\Http;
 
-use App\Domain\V4DashboardService;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4PresenceService;
-use App\Domain\V4TrackerService;
+use App\Domain\DashboardService;
+use App\Domain\EvaluationService;
+use App\Domain\PresenceService;
+use App\Domain\TrackerService;
+use App\Domain\CycleService;
 use App\Security\QrSvgRenderer;
-use App\Security\V4Rbac;
+use App\Security\SessionManager;
+use App\Security\Rbac;
 use PDO;
 use RuntimeException;
 
@@ -20,7 +22,7 @@ use RuntimeException;
  * - Unified Area Focus Workbench (/criterion)
  * - JSON APIs (/api/tracker/*, /api/evaluation/*, /api/presence/ping)
  */
-final class V4PortalController
+final class PortalController
 {
     private int $viewerOfficerId = 0;
 
@@ -30,23 +32,378 @@ final class V4PortalController
 
     /**
      * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     * @return array{active: array<string, mixed>, cycles: list<array<string, mixed>>, can_manage: bool}
      */
-    public function showDashboard(array $session): string
+    private function cycleContext(array $session, array $query = []): array
     {
-        $data = (new V4DashboardService($this->pdo))->getDashboardData((int) $session['officer_id'], $session['roles'] ?? []);
+        $svc = new CycleService($this->pdo);
+        $qId = isset($query['cycle_id']) && (int) $query['cycle_id'] > 0 ? (int) $query['cycle_id'] : null;
+        return [
+            'active' => $svc->resolveActiveCycle($session, $qId),
+            'cycles' => $svc->listCycles(),
+            'programs' => $svc->listActivePrograms(),
+            'can_manage' => Rbac::canManageCycles($session['roles'] ?? []),
+        ];
+    }
+
+    /**
+     * Dedicated Compliance Cycles Workspace (GET /cycles).
+     *
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     */
+    public function showCycles(array $session, array $query = []): string
+    {
+        $cycleCtx = $this->cycleContext($session, $query);
+        $activeCycle = $cycleCtx['active'];
+        $allCycles = $cycleCtx['cycles'];
+        $canManage = !empty($cycleCtx['can_manage']);
+        $csrf = LayoutView::e((string) $session['csrf_token']);
+        $cycleSvc = new CycleService($this->pdo);
+
+        $fAy = trim((string) ($query['academic_year'] ?? ''));
+        $fStage = strtoupper(trim((string) ($query['stage'] ?? '')));
+        $fStat = strtoupper(trim((string) ($query['cycle_status'] ?? '')));
+        $fQ = trim((string) ($query['q'] ?? ''));
+        $filtered = $cycleSvc->listCycles([
+            'academic_year' => $fAy,
+            'stage' => $fStage,
+            'cycle_status' => $fStat,
+        ]);
+        if ($fQ !== '') {
+            $needle = strtolower($fQ);
+            $filtered = array_values(array_filter($filtered, static function (array $cy) use ($needle): bool {
+                $hay = strtolower(
+                    (string) ($cy['cycle_title'] ?? '') . ' '
+                    . (string) ($cy['cycle_code'] ?? '') . ' '
+                    . (string) ($cy['ched_ref_no'] ?? '') . ' '
+                    . (string) ($cy['program_scope_csv'] ?? '') . ' '
+                    . (string) ($cy['program_code'] ?? '')
+                );
+                return str_contains($hay, $needle);
+            }));
+        }
+
+        $totalCycles = count($allCycles);
+        $activeCount = 0;
+        $hostCount = 0;
+        $lockedCount = 0;
+        $hostLabel = 'None';
+        $ayOptions = [];
+        $codeById = [];
+        foreach ($allCycles as $cy) {
+            $cid = (int) $cy['cycle_id'];
+            $codeById[$cid] = (string) ($cy['cycle_code'] ?? ('CYC-' . $cid));
+            $ayOptions[(string) $cy['academic_year']] = (string) $cy['academic_year'];
+            if ((string) $cy['cycle_status'] === 'ACTIVE') {
+                $activeCount++;
+            } else {
+                $lockedCount++;
+            }
+            if (empty($cy['part1_host_cycle_id'])) {
+                $hostCount++;
+                $hostLabel = (string) $cy['stage'] . ' ' . preg_replace('/^AY\s*/i', '', (string) $cy['academic_year']);
+            }
+        }
+
+        $actStats = $activeCycle;
+        foreach ($allCycles as $cy) {
+            if ((int) $cy['cycle_id'] === (int) ($activeCycle['cycle_id'] ?? 0)) {
+                $actStats = $cy;
+                break;
+            }
+        }
+        $actOwn = (int) ($actStats['own_deliverable_count'] ?? 0);
+        $actFin = (int) ($actStats['own_finalized_count'] ?? 0);
+        $actPct = $actOwn > 0 ? round(($actFin / $actOwn) * 100, 1) : 0.0;
+        $hardStopRaw = (string) ($activeCycle['ched_hard_stop_date'] ?? '');
+        $daysLeft = $hardStopRaw !== '' ? max(0, (int) ceil((strtotime($hardStopRaw) - time()) / 86400)) . ' Days' : 'Not Set';
+        $hardStopSub = $hardStopRaw !== '' ? date('M j, Y', strtotime($hardStopRaw)) . ' • ' . (string) $activeCycle['stage'] : 'Set CHED Hard-Stop date';
+
+        $kpiHtml = '<section class="kpi-grid mb-md" aria-label="Cycles Summary">'
+            . '<article class="kpi-tile"><span class="kpi-label">Total Cycles</span><span class="kpi-value">' . $totalCycles . '</span><span class="kpi-note">' . $activeCount . ' Active &bull; ' . $lockedCount . ' Locked/Archived</span></article>'
+            . '<article class="kpi-tile"><span class="kpi-label">Part I Host Cycle</span><span class="kpi-value kpi-value-sm">' . LayoutView::e($hostLabel) . '</span><span class="kpi-note">' . $hostCount . ' Institutional Part I owner(s)</span></article>'
+            . '<article class="kpi-tile kpi-ok"><span class="kpi-label">Active Cycle Readiness</span><span class="kpi-value">' . $actPct . '%</span><span class="kpi-note">' . $actFin . ' / ' . $actOwn . ' finalized locked PDFs</span></article>'
+            . '<article class="kpi-tile kpi-warn"><span class="kpi-label">Next Hard-Stop Gate</span><span class="kpi-value">' . LayoutView::e($daysLeft) . '</span><span class="kpi-note">' . LayoutView::e($hardStopSub) . '</span></article>'
+            . '</section>';
+
+        $ayOptsHtml = '<option value="">All Academic Years</option>' . $this->optList($ayOptions, $fAy);
+        $stageOptsHtml = '<option value="">All Stages</option>' . $this->optList(['GP' => 'Initial GP', 'RENEWAL' => 'Permit Renewal', 'GR' => 'Government Recognition'], $fStage);
+        $statOptsHtml = '<option value="">All Statuses</option>' . $this->optList(['ACTIVE' => 'Active', 'LOCKED' => 'Locked', 'ARCHIVED' => 'Archived'], $fStat);
+
+        $filterHtml = '<form method="get" action="/cycles" class="cycles-filter-bar">'
+            . '<div class="cycles-filter-controls">'
+            . '<label class="sr-only" for="cyf-ay">Academic Year</label><select id="cyf-ay" name="academic_year">' . $ayOptsHtml . '</select>'
+            . '<label class="sr-only" for="cyf-stage">CHED Stage</label><select id="cyf-stage" name="stage">' . $stageOptsHtml . '</select>'
+            . '<label class="sr-only" for="cyf-stat">Status</label><select id="cyf-stat" name="cycle_status">' . $statOptsHtml . '</select>'
+            . '<label class="sr-only" for="cyf-q">Search cycles</label><input id="cyf-q" type="search" name="q" value="' . LayoutView::e($fQ) . '" placeholder="Search CHED Ref. or program...">'
+            . '<button type="submit" class="btn-acts btn-acts-outline btn-acts-sm">Filter</button>'
+            . ($fAy !== '' || $fStage !== '' || $fStat !== '' || $fQ !== '' ? '<a href="/cycles" class="btn-acts btn-acts-outline btn-acts-sm">Reset</a>' : '')
+            . '</div>'
+            . '<span class="muted-sm">Showing <strong>' . count($filtered) . '</strong> cycle(s)</span>'
+            . '</form>';
+
+        $byAy = [];
+        foreach ($filtered as $cy) {
+            $byAy[(string) $cy['academic_year']][] = $cy;
+        }
+
+        $activeId = (int) $activeCycle['cycle_id'];
+        $groupsHtml = '';
+        foreach ($byAy as $ay => $items) {
+            $cards = '';
+            foreach ($items as $cy) {
+                $cid = (int) $cy['cycle_id'];
+                $cStat = (string) $cy['cycle_status'];
+                $cStage = CycleService::stageLabel((string) $cy['stage']);
+                $cProgs = (string) ($cy['program_scope_csv'] ?: $cy['program_code']);
+                $delivCnt = (int) ($cy['own_deliverable_count'] ?? 0);
+                $finCnt = (int) ($cy['own_finalized_count'] ?? 0);
+                $sharedCnt = (int) ($cy['shared_part1_count'] ?? 0);
+                $sharedFin = (int) ($cy['shared_part1_finalized_count'] ?? 0);
+                $pct = $delivCnt > 0 ? round(($finCnt / $delivCnt) * 100, 1) : 0.0;
+                $hostId = !empty($cy['part1_host_cycle_id']) ? (int) $cy['part1_host_cycle_id'] : null;
+                $hostAttr = $hostId === null ? '1' : '0';
+                $part1Badge = $hostId === null
+                    ? '<span class="badge-acts badge-info">Part I Host</span>'
+                    : '<span class="badge-acts">Inherits Part I &bull; ' . LayoutView::e($codeById[$hostId] ?? ('#' . $hostId)) . '</span>';
+                $isDef = (int) ($cy['is_default'] ?? 0) === 1;
+                $isCur = $cid === $activeId;
+
+                $primaryAct = '';
+                $moreItems = '';
+                if (!$isCur) {
+                    $primaryAct = '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-switch-active-cycle="' . $cid . '" data-csrf="' . $csrf . '">Switch View</button>';
+                }
+                if ($canManage) {
+                    if ($cStat === 'ACTIVE') {
+                        $editJson = LayoutView::e((string) json_encode([
+                            'cycle_id' => $cid,
+                            'cycle_title' => (string) $cy['cycle_title'],
+                            'ched_ref_no' => (string) ($cy['ched_ref_no'] ?? ''),
+                            'internal_gate_date' => (string) ($cy['internal_gate_date'] ?? ''),
+                            'ched_hard_stop_date' => (string) ($cy['ched_hard_stop_date'] ?? ''),
+                            'program_scope_csv' => $cProgs,
+                        ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT));
+                        $editBtn = '<button type="button" class="' . ($primaryAct === '' ? 'btn-acts btn-acts-outline btn-acts-sm' : 'popover-item-btn') . '" data-edit-cycle="' . $editJson . '">Edit Metadata</button>';
+                        if ($primaryAct === '') {
+                            $primaryAct = $editBtn;
+                        } else {
+                            $moreItems .= $editBtn;
+                        }
+                        if (!$isDef) {
+                            $moreItems .= '<button type="button" class="popover-item-btn" data-cycle-default="' . $cid . '" data-csrf="' . $csrf . '">Set as Default</button>';
+                        }
+                        $moreItems .= '<button type="button" class="popover-item-btn" data-cycle-status-btn="' . $cid . ':LOCKED" data-cycle-count="' . $delivCnt . '" data-is-part1-host="' . $hostAttr . '" data-csrf="' . $csrf . '">Lock Cycle</button>';
+                        $moreItems .= '<button type="button" class="popover-item-btn is-danger" data-cycle-status-btn="' . $cid . ':ARCHIVED" data-cycle-count="' . $delivCnt . '" data-is-part1-host="' . $hostAttr . '" data-csrf="' . $csrf . '">Archive Cycle</button>';
+                    } else {
+                        $reopenBtn = '<button type="button" class="' . ($primaryAct === '' ? 'btn-acts btn-acts-outline btn-acts-sm' : 'popover-item-btn') . '" data-cycle-status-btn="' . $cid . ':ACTIVE" data-cycle-count="' . $delivCnt . '" data-is-part1-host="' . $hostAttr . '" data-csrf="' . $csrf . '">Reopen Cycle</button>';
+                        if ($primaryAct === '') {
+                            $primaryAct = $reopenBtn;
+                        } else {
+                            $moreItems .= $reopenBtn;
+                        }
+                    }
+                }
+                $actions = $primaryAct;
+                if ($moreItems !== '') {
+                    $popId = 'cy-more-' . $cid;
+                    $actions .= '<div class="popover-anchor">'
+                        . '<button type="button" class="row-more-btn" data-popover-btn="' . $popId . '" aria-expanded="false" aria-haspopup="true" aria-label="More cycle actions">&hellip;</button>'
+                        . '<div id="' . $popId . '" class="popover-menu is-narrow" hidden>' . $moreItems . '</div>'
+                        . '</div>';
+                }
+
+                $ownCount = $sharedCnt > 0 ? max(0, $delivCnt - $sharedCnt) : $delivCnt;
+                $ownFin = $sharedCnt > 0 ? max(0, $finCnt - $sharedFin) : $finCnt;
+                $ownPct = $ownCount > 0 ? round(($ownFin / $ownCount) * 100) : round($pct);
+                $sharedPct = $sharedCnt > 0 ? round(($sharedFin / $sharedCnt) * 100) : 0;
+
+                $subFlags = [];
+                if ($isDef) {
+                    $subFlags[] = 'Default';
+                }
+                if ($isCur) {
+                    $subFlags[] = 'Active View';
+                }
+                $hostRoleText = $hostId === null ? 'Part I Host' : 'Inherits Part I (' . ($codeById[$hostId] ?? ('#' . $hostId)) . ')';
+                $footNote = $hostId === null
+                    ? 'Master owner of Institutional Part I'
+                    : 'Read-only Part I link from ' . ($codeById[$hostId] ?? ('#' . $hostId));
+
+                $progBox = '<div class="cycle-progress-group">'
+                    . '<div class="cycle-prog-row">'
+                    . '<div class="cycle-prog-head"><span class="cycle-prog-label">' . ($sharedCnt > 0 ? 'Own Part II (Program-Specific)' : 'Cycle Deliverables') . '</span>'
+                    . '<span class="cycle-prog-val">' . $ownPct . '% &bull; ' . $ownFin . ' / ' . $ownCount . '</span></div>'
+                    . '<div class="progress-track"><div class="progress-fill" data-width="' . min(100, (int) $ownPct) . '%"></div></div>'
+                    . '</div>'
+                    . ($sharedCnt > 0
+                        ? '<div class="cycle-prog-row">'
+                        . '<div class="cycle-prog-head"><span class="cycle-prog-label">Shared Part I (Institutional ' . ($hostId === null ? 'Host' : 'Inherited') . ')</span>'
+                        . '<span class="cycle-prog-val">' . $sharedPct . '% &bull; ' . $sharedFin . ' / ' . $sharedCnt . '</span></div>'
+                        . '<div class="progress-track"><div class="progress-fill bar-fill-warn" data-width="' . min(100, (int) $sharedPct) . '%"></div></div>'
+                        . '</div>'
+                        : '')
+                    . '</div>';
+
+                $cards .= '<article class="cycle-card' . ($hostId === null ? ' is-host' : '') . ($isCur ? ' is-current' : '') . '">'
+                    . '<div class="cycle-card-top"><div>'
+                    . '<h3 class="cycle-card-name">' . LayoutView::e((string) $cy['cycle_title']) . '</h3>'
+                    . '<div class="cycle-card-meta">' . (!empty($cy['ched_ref_no']) ? LayoutView::e((string) $cy['ched_ref_no']) . ' &bull; ' : '') . LayoutView::e($cProgs) . ($subFlags !== [] ? ' &bull; ' . LayoutView::e(implode(' • ', $subFlags)) : '') . '</div>'
+                    . '<div class="cycle-card-meta">Internal Gate: ' . LayoutView::e((string) ($cy['internal_gate_date'] ?: 'Not set')) . ' &bull; Hard-Stop: ' . LayoutView::e((string) ($cy['ched_hard_stop_date'] ?: 'Not set')) . '</div>'
+                    . '</div><div class="cycle-card-badges">'
+                    . '<span class="badge-acts ' . ($cStat === 'ACTIVE' ? 'badge-ok' : 'badge-warn') . '">' . LayoutView::e($cStat) . '</span>'
+                    . '<span class="badge-acts ' . ($hostId === null ? 'badge-info' : 'badge-neutral') . '">' . LayoutView::e($hostRoleText) . '</span>'
+                    . '</div></div>'
+                    . $progBox
+                    . '<div class="cycle-card-foot"><span class="cycle-foot-note">' . LayoutView::e($footNote) . '</span>'
+                    . ($actions !== '' ? '<div class="row-actions-wrap">' . $actions . '</div>' : '')
+                    . '</div></article>';
+            }
+            $stagesSeen = array_map(static fn (array $x): string => strtoupper((string) ($x['stage'] ?? '')), $items);
+            $stepperHtml = '<div class="ay-stepper" aria-label="Stage Progression">'
+                . '<span class="ay-step-pill' . (in_array('GP', $stagesSeen, true) ? ' is-active' : '') . '">1. Initial GP</span>'
+                . '<span aria-hidden="true">&rarr;</span>'
+                . '<span class="ay-step-pill' . (in_array('RENEWAL', $stagesSeen, true) ? ' is-prep' : '') . '">2. Permit Renewal</span>'
+                . '<span aria-hidden="true">&rarr;</span>'
+                . '<span class="ay-step-pill' . (in_array('GR', $stagesSeen, true) ? ' is-active' : '') . '">3. Gov. Recognition</span>'
+                . '</div>';
+            $groupsHtml .= '<section class="ay-section"><div class="ay-head-row"><h2 class="ay-title">' . LayoutView::e($ay) . '</h2>' . $stepperHtml . '</div><div class="cycle-dir-grid">' . $cards . '</div></section>';
+        }
+        if ($groupsHtml === '') {
+            $groupsHtml = '<section class="panel-card mb-md"><div class="panel-body"><p class="muted-sm">No compliance cycles match the selected filters.</p></div></section>';
+        }
+
+        $manageHtml = '';
+        if ($canManage) {
+            $hostOpts = '';
+            $targetOpts = '';
+            foreach ($allCycles as $cy) {
+                $cid = (int) $cy['cycle_id'];
+                if ((string) $cy['cycle_status'] === 'ACTIVE') {
+                    if (empty($cy['part1_host_cycle_id'])) {
+                        $hostOpts .= '<option value="' . $cid . '">' . LayoutView::e((string) $cy['academic_year'] . ' • ' . (string) $cy['cycle_code']) . '</option>';
+                    }
+                    $targetOpts .= '<option value="' . $cid . '">' . LayoutView::e((string) $cy['academic_year'] . ' • ' . (string) $cy['cycle_code']) . '</option>';
+                }
+            }
+            $defaultNextAy = CycleService::nextAcademicYear((string) ($activeCycle['academic_year'] ?? ''));
+
+            $editScopeChecks = '';
+            foreach ($cycleCtx['programs'] as $pr) {
+                $pc = (string) ($pr['program_code'] ?? '');
+                $editScopeChecks .= '<label class="program-scope-pill"><input type="checkbox" value="' . LayoutView::e($pc) . '" data-scope-check="ec-scope"> ' . LayoutView::e($pc) . '</label>';
+            }
+
+            $manageHtml = '<div id="modal-create-cycle" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-create-cycle-title" hidden>'
+                . '<div class="v5-modal">'
+                . '<div class="v5-modal-header"><div><h3 id="modal-create-cycle-title" class="v5-modal-title">Guided Cycle Creation</h3>'
+                . '<p class="v5-modal-sub">2-Step Setup &bull; Identity, CHED Dates &amp; Part I Carry-Forward</p></div>'
+                . '<button type="button" class="v5-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+                . '<div class="v5-modal-body">'
+                . LayoutView::renderCycleCreateForm('form-cycles-page-create', 'cyp', $allCycles, $cycleCtx['programs'], $defaultNextAy, $csrf, true)
+                . '</div></div></div>'
+                . '<div id="modal-transfer-part1" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-transfer-part1-title" hidden>'
+                . '<div class="v5-modal">'
+                . '<div class="v5-modal-header"><div><h3 id="modal-transfer-part1-title" class="v5-modal-title">Transfer Part I Ownership</h3>'
+                . '<p class="v5-modal-sub">Admin Action &bull; Reassign Institutional Criteria 1.1&ndash;1.13 Host</p></div>'
+                . '<button type="button" class="v5-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+                . '<form id="form-cycles-page-transfer" data-api-form="/api/cycles/transfer-part1">'
+                . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+                . '<div class="v5-modal-body">'
+                . '<div class="alert alert-err" data-wiz-err hidden></div>'
+                . '<div class="cycle-warn-box">Transferring Part I moves master edit rights for institutional criteria to another active cycle in the same Academic Year. Existing finalized PDFs remain preserved.</div>'
+                . '<div class="form-field"><label for="cyp-from">From Current Part I Host</label><select id="cyp-from" name="from_cycle_id">' . $hostOpts . '</select></div>'
+                . '<div class="form-field"><label for="cyp-to">To Target Active Cycle</label><select id="cyp-to" name="to_cycle_id">' . $targetOpts . '</select></div>'
+                . '<label class="print-cover-toggle"><input type="checkbox" required> I confirm all inheriting cycles in this Academic Year should re-point their Part I links to the new host.</label>'
+                . '</div>'
+                . '<div class="v5-modal-footer"><span class="muted-sm">Same-AY Guarded</span><div class="v5-modal-footer-right">'
+                . '<button type="button" class="btn-acts btn-acts-outline" data-close-modal>Cancel</button>'
+                . '<button type="submit" class="btn-acts btn-acts-primary">Transfer Part I Ownership</button>'
+                . '</div></div></form></div></div>'
+                . '<div id="modal-edit-cycle" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-edit-cycle-title" hidden>'
+                . '<div class="v5-modal">'
+                . '<div class="v5-modal-header"><div><h3 id="modal-edit-cycle-title" class="v5-modal-title">Edit Compliance Cycle Metadata</h3>'
+                . '<p class="v5-modal-sub">Update CHED-NCR Reference Number &amp; Gate Deadlines</p></div>'
+                . '<button type="button" class="v5-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+                . '<form data-api-form="/api/cycles/update">'
+                . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+                . '<input type="hidden" name="cycle_id" id="ec-id">'
+                . '<div class="v5-modal-body">'
+                . '<div class="alert alert-err" data-wiz-err hidden></div>'
+                . '<div class="form-field"><label for="ec-title">Cycle Title</label><input type="text" name="cycle_title" id="ec-title" required></div>'
+                . '<div class="form-field"><label for="ec-ref">CHED-NCR Ref. No.</label><input type="text" name="ched_ref_no" id="ec-ref"></div>'
+                . '<div class="form-field"><label id="ec-scope-lbl">Included Programs (Multi-Select)</label>'
+                . '<input type="hidden" name="program_scope_csv" id="ec-scope">'
+                . '<div class="program-scope-pills" role="group" aria-labelledby="ec-scope-lbl" data-scope-group="ec-scope">' . $editScopeChecks . '</div></div>'
+                . '<div class="form-grid-2">'
+                . '<div class="form-field"><label for="ec-gate">Internal Gate Date</label><input type="date" name="internal_gate_date" id="ec-gate"></div>'
+                . '<div class="form-field"><label for="ec-hard">CHED Hard-Stop Date</label><input type="date" name="ched_hard_stop_date" id="ec-hard"></div>'
+                . '</div></div>'
+                . '<div class="v5-modal-footer"><span class="muted-sm">Active Cycle</span><div class="v5-modal-footer-right">'
+                . '<button type="button" class="btn-acts btn-acts-outline" data-close-modal>Cancel</button>'
+                . '<button type="submit" class="btn-acts btn-acts-primary">Save Cycle Metadata</button>'
+                . '</div></div></form></div></div>';
+        } else {
+            $manageHtml = '<div class="alert alert-info">Read-Only View: Only Secretariat, MIS Admin, or Super Admin may create, edit, lock, or transfer compliance cycles.</div>';
+        }
+
+        $guide = LayoutView::v4GuideBanner(
+            'Manage CHED Initial GP, Annual Permit Renewal, and Government Recognition filings across Academic Years and programs.',
+            'Switch active views, filter cycles, monitor per-cycle completion, create carry-forward cycles, or transfer Part I host ownership.',
+            '1) Review active cycles grouped by Academic Year -> 2) Create a new cycle with optional carry-forward -> 3) Lock completed cycles to preserve audit history.'
+        );
+
+        $part1Callout = '<div class="part1-callout">'
+            . '<div class="part1-callout-body"><h2>Institutional Part I Ownership &amp; Inheritance</h2>'
+            . '<p>Each Academic Year designates one <strong>Part I Host</strong> cycle for shared institutional criteria (SEC, Fire Safety, CHED Fees, HR). Other stages in the same Academic Year inherit Part I read-only to prevent duplicate filing.</p></div>'
+            . ($canManage ? '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-open-modal="modal-transfer-part1">Transfer Part I Ownership</button>' : '')
+            . '</div>';
+
+        $helpPopover = '<div class="popover-anchor">'
+            . '<button type="button" id="cycles-help-btn" class="btn-acts btn-acts-outline btn-acts-sm" data-popover-btn="cycles-help-popover" aria-expanded="false" aria-controls="cycles-help-popover">? Help</button>'
+            . '<div id="cycles-help-popover" class="popover-menu is-help" hidden>'
+            . '<div class="popover-head"><span>How Compliance Cycles Work</span></div>'
+            . '<p class="muted-sm">Each Academic Year has one <strong>Part I Host</strong> cycle holding master institutional documents. Other stages in the same AY inherit Part I automatically.</p>'
+            . '</div></div>';
+        $createCta = $canManage ? '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-open-modal="modal-create-cycle">+ Create New Cycle</button>' : '';
+
+        return LayoutView::render(
+            'Compliance Cycles (GP / Renewal / GR)',
+            '<div class="page-header"><div><h1>Compliance Cycles Workspace</h1><p class="page-subtitle">Organize CHED-NCR application cycles by Academic Year, manage Part I ownership, and configure carry-forward deliverables.</p></div>'
+            . '<div class="header-actions">' . $helpPopover . $createCta . '</div></div>'
+            . '<div id="cycles-page-alert" class="alert alert-err mb-md" role="alert" hidden></div>'
+            . $kpiHtml . $part1Callout . $filterHtml . $groupsHtml . $manageHtml,
+            $session,
+            $cycleCtx
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     */
+    public function showDashboard(array $session, array $query = []): string
+    {
+        $cycleCtx = $this->cycleContext($session, $query);
+        $activeCycle = $cycleCtx['active'];
+        $data = (new DashboardService($this->pdo))->getDashboardData((int) $session['officer_id'], $session['roles'] ?? [], $activeCycle);
         $isSteer = (bool) $data['is_steering'];
         $firstName = LayoutView::e(explode(',', (string) $session['full_name'])[0]);
 
-        $guide = LayoutView::v4GuideBanner(
-            'See overall readiness for the Jan 9 internal gate and Jan 27 CHED deadline in one glance.',
-            'Spot which program, CHED area, or officer needs help today and jump straight to urgent tasks.',
-            '1. Check your Top 3 tasks • 2. Click Update Now • 3. Watch readiness % update live.'
-        );
+        $helpPopover = '<div class="popover-anchor">'
+            . '<button type="button" id="dash-help-btn" class="btn-acts btn-acts-outline" data-popover-btn="dash-help-popover" aria-expanded="false">? Help</button>'
+            . '<div id="dash-help-popover" class="popover-menu is-help" hidden>'
+            . '<div class="popover-head"><span>Dashboard Quick Guide</span></div>'
+            . '<p class="muted-sm">1. Check your Top 3 priority tasks &bull; 2. Click Update Now &bull; 3. Watch readiness % update live across Jan 9 &amp; Jan 27 gates.</p>'
+            . '</div></div>';
 
         $pageHeader = '<div class="page-header">'
             . '<div><h1>Unified Compliance Dashboard</h1>'
             . '<p class="page-subtitle">Real-time CHED-NCR GP readiness across BSCS, BSEMC, and BSIS (Per-Person deliverables &amp; Finalized PDFs).</p></div>'
             . '<div class="header-actions">'
+            . $helpPopover
             . '<a class="btn-acts btn-acts-outline" href="/evaluation-tool">Open Evaluation Tool</a>'
             . '<a class="btn-acts btn-acts-primary" href="/tracker">Open Per-Person Tracker</a>'
             . '</div></div>';
@@ -64,7 +421,7 @@ final class V4PortalController
                 . '<span class="badge-acts ' . $statusBadgeCls . '">' . LayoutView::e((string) $pt['v4_status']) . ' &bull; ' . LayoutView::e((string) $pt['target_gate_date']) . '</span></div>'
                 . '<div><strong>' . LayoutView::e((string) $pt['required_artifact']) . '</strong></div>'
                 . '<div class="priority-item-foot"><span class="muted-sm">' . $typeLabel . '</span>'
-                . '<a class="btn-acts btn-acts-primary btn-acts-sm" href="/tracker#d-' . $did . '">Update Now</a></div>'
+                . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="/tracker#d-' . $did . '">Update Now</a></div>'
                 . '</div>';
         }
         if ($prioItems === '') {
@@ -245,6 +602,47 @@ final class V4PortalController
             . $bottomGrid
             . '</div>';
 
+        $prs = $data['program_readiness_summary'] ?? [];
+        $progKpiStrip = '<section class="kpi-grid" aria-label="Program Readiness Decision Support KPIs">'
+            . '<div class="kpi-tile"><span class="kpi-label">Submission-Ready Programs</span>'
+            . '<span class="kpi-value">' . (int) ($prs['submission_ready_programs'] ?? 0) . ' / ' . (int) ($prs['total_programs'] ?? count($data['programs'])) . '</span>'
+            . '<span class="kpi-note">Part I &amp; Part II 100% Complied</span></div>'
+            . '<div class="kpi-tile kpi-info"><span class="kpi-label">Part I Institutional Gate</span>'
+            . '<span class="kpi-value">' . (float) ($prs['part1_pct'] ?? 0.0) . '%</span>'
+            . '<span class="kpi-note">' . (int) ($prs['part1_complied'] ?? 0) . ' / ' . (int) ($prs['part1_total'] ?? 10) . ' shared sections complied</span></div>'
+            . '<div class="kpi-tile kpi-ok"><span class="kpi-label">Physical Binder Readiness</span>'
+            . '<span class="kpi-value">' . (float) ($prs['binder_overall_pct'] ?? 0.0) . '%</span>'
+            . '<span class="kpi-note">' . (int) ($prs['binder_in_total'] ?? 0) . ' / ' . (int) ($prs['binder_items_total'] ?? 0) . ' exhibits filed in binder</span></div>'
+            . '<div class="kpi-tile kpi-err"><span class="kpi-label">Gate-At-Risk Items</span>'
+            . '<span class="kpi-value">' . (int) ($prs['at_risk_total'] ?? 0) . '</span>'
+            . '<span class="kpi-note">Unfinalized items due &le; internal gate</span></div>'
+            . '</section>';
+
+        $matrixRows = '';
+        foreach ($data['programs'] as $pCode => $p) {
+            $isReady = !empty($p['is_submission_ready']);
+            $statusBadge = $isReady
+                ? '<span class="badge-acts badge-ok">Submission Ready</span>'
+                : (((int) ($p['deliv_at_risk'] ?? 0) > 0) ? '<span class="badge-acts badge-warn">At Gate Risk</span>' : '<span class="badge-acts badge-info">In Progress</span>');
+            $matrixRows .= '<tr>'
+                . '<td><strong>' . LayoutView::e($pCode) . '</strong></td>'
+                . '<td class="num-cell">' . (int) ($p['part1_complied'] ?? 0) . ' / ' . (int) ($p['part1_total'] ?? 0) . ' (' . (float) ($p['part1_pct'] ?? 0.0) . '%)</td>'
+                . '<td class="num-cell">' . (int) ($p['part2_complied'] ?? 0) . ' / ' . (int) ($p['part2_total'] ?? 0) . ' (' . (float) ($p['part2_pct'] ?? 0.0) . '%)</td>'
+                . '<td class="num-cell">' . (int) ($p['deliv_finalized'] ?? 0) . ' / ' . (int) ($p['deliv_total'] ?? 0) . '</td>'
+                . '<td class="text-center"><span class="badge-acts badge-info">' . (int) ($p['deliv_for_review'] ?? 0) . '</span></td>'
+                . '<td class="text-center">' . ((int) ($p['deliv_at_risk'] ?? 0) > 0 ? '<span class="badge-acts badge-warn">' . (int) $p['deliv_at_risk'] . '</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
+                . '<td class="num-cell">' . (int) ($p['binder_in'] ?? 0) . ' / ' . (int) ($p['binder_total'] ?? 0) . ' (' . (float) ($p['binder_pct'] ?? 0.0) . '%)</td>'
+                . '<td class="text-center">' . $statusBadge . '</td>'
+                . '<td class="text-center"><a class="btn-acts btn-acts-outline btn-acts-sm" href="/evaluation-tool?program=' . LayoutView::e($pCode) . '">Open Tool &rarr;</a></td>'
+                . '</tr>';
+        }
+        $matrixCard = '<div class="panel-card"><div class="panel-header"><h2>Program Go / No-Go Decision Matrix (Part I + Part II + Physical Binder)</h2><span class="badge-acts badge-info">CHED Readiness</span></div>'
+            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr>'
+            . '<th scope="col">Program</th><th scope="col">Part I (Inst.)</th><th scope="col">Part II (Prog.)</th><th scope="col">Finalized PDFs</th>'
+            . '<th scope="col" class="text-center">In Review</th><th scope="col" class="text-center">At Risk</th><th scope="col">Binder Filed</th>'
+            . '<th scope="col" class="text-center">Gate Status</th><th scope="col" class="text-center">Action</th>'
+            . '</tr></thead><tbody>' . $matrixRows . '</tbody></table></div></div>';
+
         $binderRows = '';
         foreach ($data['programs'] as $pCode => $p) {
             $bPct = (float) ($p['binder_pct'] ?? 0.0);
@@ -257,11 +655,13 @@ final class V4PortalController
                 . '<span class="bar-pct">' . $bIn . '/' . $bTot . '</span>'
                 . '</div>';
         }
-        $binderCard = '<div class="panel-card mt-md"><div class="panel-header"><h2>Physical Binder Readiness (In Binder Tracking)</h2><a class="btn-acts btn-acts-outline btn-acts-sm" href="/binder-kit/print?program=BSCS">Open Binder Kit &rarr;</a></div>'
+        $binderCard = '<div class="panel-card"><div class="panel-header"><h2>Physical Binder Readiness (In Binder Tracking)</h2><a class="btn-acts btn-acts-outline btn-acts-sm" href="/binder-kit/print?program=BSCS">Open Binder Kit &rarr;</a></div>'
             . '<div class="panel-body"><div class="bar-list">' . $binderRows . '</div></div></div>';
 
         $progPanel = '<div id="panel-dash-programs" class="dash-mode-panel" role="tabpanel" aria-labelledby="tab-dash-programs" data-dash-mode-panel="programs" hidden>'
+            . $progKpiStrip
             . '<section class="charts-grid" aria-label="Program and Attention Charts">' . $programChartCard . $overseerOrBars . '</section>'
+            . $matrixCard
             . $binderCard
             . '</div>';
 
@@ -269,20 +669,40 @@ final class V4PortalController
         if ($isSteer) {
             $sk = $data['steering_kpis'];
             $gs = $data['gate_sla'];
+            $slaPct = (float) ($sk['sla_compliance_pct'] ?? 100.0);
+            $resPct = (float) ($sk['resolution_rate_pct'] ?? 100.0);
             $steerKpiStrip = '<section class="kpi-grid" aria-label="Steering Committee Review KPIs">'
                 . '<div class="kpi-tile"><span class="kpi-label">Awaiting Review</span>'
                 . '<span class="kpi-value">' . (int) ($sk['awaiting_review'] ?? 0) . '</span>'
-                . '<span class="kpi-note">For Review queue across 3 programs</span></div>'
-                . '<div class="kpi-tile kpi-warn"><span class="kpi-label">Gate SLA (&gt; 48h Waiting)</span>'
-                . '<span class="kpi-value">' . (int) ($gs['stale_review_48h'] ?? 0) . '</span>'
-                . '<span class="kpi-note">For Review items waiting &ge; 48 hours</span></div>'
-                . '<div class="kpi-tile kpi-err"><span class="kpi-label">Open Insights / Blockers</span>'
-                . '<span class="kpi-value">' . (int) ($sk['open_insights'] ?? 0) . '</span>'
-                . '<span class="kpi-note">Unresolved Steering findings</span></div>'
-                . '<div class="kpi-tile kpi-ok"><span class="kpi-label">Resolved Insights</span>'
-                . '<span class="kpi-value">' . (int) ($sk['resolved_insights'] ?? 0) . '</span>'
-                . '<span class="kpi-note">Closed Steering review items</span></div>'
+                . '<span class="kpi-note">' . (int) ($gs['stale_review_48h'] ?? 0) . ' waiting &ge; 48 hours</span></div>'
+                . '<div class="kpi-tile ' . ($slaPct >= 90.0 ? 'kpi-ok' : 'kpi-warn') . '"><span class="kpi-label">48h Gate SLA Compliance</span>'
+                . '<span class="kpi-value">' . $slaPct . '%</span>'
+                . '<span class="kpi-note">For Review items within 48h SLA</span></div>'
+                . '<div class="kpi-tile ' . ((int) ($sk['open_insights'] ?? 0) > 0 ? 'kpi-err' : 'kpi-ok') . '"><span class="kpi-label">Findings Resolution Rate</span>'
+                . '<span class="kpi-value">' . $resPct . '%</span>'
+                . '<span class="kpi-note">' . (int) ($sk['resolved_insights'] ?? 0) . ' resolved &bull; ' . (int) ($sk['open_insights'] ?? 0) . ' open</span></div>'
+                . '<div class="kpi-tile ' . ((int) ($sk['reassignment_requests'] ?? 0) > 0 ? 'kpi-warn' : 'kpi-ok') . '"><span class="kpi-label">Pending Reassignments</span>'
+                . '<span class="kpi-value">' . (int) ($sk['reassignment_requests'] ?? 0) . '</span>'
+                . '<span class="kpi-note">PIC transfer requests awaiting triage</span></div>'
                 . '</section>';
+
+            $pqRows = '';
+            foreach (($sk['program_review_queue'] ?? []) as $pq) {
+                $pCode = (string) ($pq['program_code'] ?? '');
+                $pqRows .= '<tr>'
+                    . '<td><strong>' . LayoutView::e($pCode) . '</strong></td>'
+                    . '<td class="text-center"><span class="badge-acts badge-info">' . (int) ($pq['for_review'] ?? 0) . '</span></td>'
+                    . '<td class="text-center">' . ((int) ($pq['open_findings'] ?? 0) > 0 ? '<span class="badge-acts badge-err">' . (int) $pq['open_findings'] . '</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
+                    . '<td class="num-cell">' . (int) ($pq['finalized'] ?? 0) . ' / ' . (int) ($pq['total'] ?? 0) . '</td>'
+                    . '<td class="text-center">' . ((int) ($pq['at_risk'] ?? 0) > 0 ? '<span class="badge-acts badge-warn">' . (int) $pq['at_risk'] . '</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
+                    . '<td class="text-center"><a class="btn-acts btn-acts-outline btn-acts-sm" href="/tracker?officer_id=ALL&amp;program=' . LayoutView::e($pCode) . '&amp;status=For+Review">Triage Queue &rarr;</a></td>'
+                    . '</tr>';
+            }
+            $progQueueCard = '<div class="panel-card"><div class="panel-header"><h2>Program Review &amp; Findings Queue</h2><span class="badge-acts badge-info">By Program</span></div>'
+                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr>'
+                . '<th scope="col">Program</th><th scope="col" class="text-center">For Review</th><th scope="col" class="text-center">Open Findings</th>'
+                . '<th scope="col">Finalized PDFs</th><th scope="col" class="text-center">Gate At-Risk</th><th scope="col" class="text-center">Action</th>'
+                . '</tr></thead><tbody>' . $pqRows . '</tbody></table></div></div>';
 
             $slaRows = '';
             foreach ($gs['stale_review_list'] as $sr) {
@@ -323,19 +743,19 @@ final class V4PortalController
 
             $steerPanel = '<div id="panel-dash-steering" class="dash-mode-panel" role="tabpanel" aria-labelledby="tab-dash-steering" data-dash-mode-panel="steering" hidden>'
                 . $steerKpiStrip
+                . $progQueueCard
                 . '<section class="bottom-grid" aria-label="Gate SLA and Steering Leaderboard">' . $slaCard . $steerCard . '</section>'
                 . '</div>';
         }
 
         $body = $pageHeader
-            . $guide
             . $deadlines
             . $modeTabs
             . $execPanel
             . $progPanel
             . $steerPanel;
 
-        return LayoutView::render('Unified Compliance Dashboard', $body, $session);
+        return LayoutView::render('Unified Compliance Dashboard', $body, $session, $cycleCtx);
     }
 
     /**
@@ -345,15 +765,18 @@ final class V4PortalController
     public function showTracker(array $session, array $query): string
     {
         $this->viewerOfficerId = (int) $session['officer_id'];
-        $svc = new V4TrackerService($this->pdo);
-        $data = $svc->listForTracker((int) $session['officer_id'], $session['roles'] ?? [], $query);
+        $cycleCtx = $this->cycleContext($session, $query);
+        $activeCycle = $cycleCtx['active'];
+        $svc = new TrackerService($this->pdo);
+        $data = $svc->listForTracker((int) $session['officer_id'], $session['roles'] ?? [], $query, $activeCycle);
         $csrf = LayoutView::e((string) $session['csrf_token']);
 
-        $guide = LayoutView::v4GuideBanner(
-            'Track every document you need to upload and every action task you need to finish.',
-            'Follow the 4-stage progress trail (Not Started → Drafting → For Review → Finalized), attach Drive links, or print your personal checklist.',
-            '1. Filter by your name • 2. Advance each item with workflow buttons • 3. Use Print / Preview Personal Checklist for offline monitoring.'
-        );
+        $helpPopover = '<div class="popover-anchor">'
+            . '<button type="button" id="trk-help-btn" class="btn-acts btn-acts-outline" data-popover-btn="trk-help-popover" aria-expanded="false">? Help</button>'
+            . '<div id="trk-help-popover" class="popover-menu is-help" hidden>'
+            . '<div class="popover-head"><span>Tracker Quick Guide</span></div>'
+            . '<p class="muted-sm">1. Filter by your name &bull; 2. Advance each item (Not Started &rarr; Drafting &rarr; For Review &rarr; Finalized) &bull; 3. Print Personal Checklist for offline monitoring.</p>'
+            . '</div></div>';
 
         $printParams = array_filter([
             'officer_id' => $data['active_officer_filter'] !== '' ? (string) $data['active_officer_filter'] : null,
@@ -373,6 +796,7 @@ final class V4PortalController
             . '<p class="page-subtitle">Personal compliance checklist &amp; progress traceability &mdash; changes sync automatically to the Evaluation Tool &amp; Dashboard.</p></div>'
             . '<div class="header-actions">'
             . '<span class="save-indicator" id="save-status" role="status" aria-live="polite">&#10003; Saved &bull; Synced to Evaluation Tool &amp; Dashboard</span>'
+            . $helpPopover
             . '<a class="btn-acts btn-acts-outline" href="' . LayoutView::e($printHref) . '">Print / Preview Personal Checklist</a>'
             . $addBtn
             . '</div></div>';
@@ -412,10 +836,14 @@ final class V4PortalController
             . '<div class="progress-track"><div class="progress-fill ' . $trkFillCls . '" data-width="' . $trkPct . '%"></div></div></div>'
             . '</div></div>';
 
+        $trkProgOpts = [];
+        foreach ((new EvaluationService($this->pdo))->listProgramsForCycle($activeCycle) as $p) {
+            $trkProgOpts[$p] = $p;
+        }
         $filterBar = $trkSyncBar . '<form method="get" action="/tracker" class="filter-card" data-auto-submit="1">'
             . $officerOpts
             . '<div class="filter-field"><label for="trk-prog">Program</label><select id="trk-prog" name="program"><option value="">All</option>'
-            . $this->optList(['BSCS' => 'BSCS', 'BSEMC' => 'BSEMC', 'BSIS' => 'BSIS'], $curProg)
+            . $this->optList($trkProgOpts, $curProg)
             . '</select></div>'
             . '<div class="filter-field"><label for="trk-type">Task Type</label><select id="trk-type" name="task_type"><option value="">All</option>'
             . $this->optList(['DOCUMENT' => 'Documentary (DOC)', 'EXECUTION' => 'Admin Execution (TSK)'], $curType)
@@ -425,7 +853,7 @@ final class V4PortalController
             . '</select></div>'
             . '<div class="filter-field"><label for="trk-q">Search</label><input id="trk-q" type="search" name="q" value="' . LayoutView::e($curQ) . '" placeholder="Doc/Task code or keyword"></div>'
             . '<div class="filter-actions row-actions-wrap">'
-            . '<button type="submit" class="btn-acts btn-acts-primary">Apply Filter</button>'
+            . '<button type="submit" class="btn-acts btn-acts-outline">Apply Filter</button>'
             . '<a href="/tracker" class="btn-acts btn-acts-outline">Reset</a>'
             . '<button type="button" class="btn-acts btn-acts-outline" id="trk-collapse-all" data-collapsed="0">Collapse All</button>'
             . '</div>'
@@ -454,7 +882,7 @@ final class V4PortalController
                 $finA = (int) $area['finalized'];
                 $ptsA = 0.0;
                 foreach ($area['items'] as $ai) {
-                    $ptsA += V4TrackerService::statusPoints((string) ($ai['v4_status'] ?? 'Not Started'));
+                    $ptsA += TrackerService::statusPoints((string) ($ai['v4_status'] ?? 'Not Started'));
                 }
                 $pctA = $totalA > 0 ? round(($ptsA / $totalA) * 100, 1) : 0.0;
                 $fillClsA = $pctA >= 75 ? 'progress-fill-ok' : ($pctA >= 40 ? 'progress-fill-warn' : 'progress-fill-err');
@@ -523,13 +951,11 @@ final class V4PortalController
 
         $modals = $this->renderSharedModals($csrf, $data['officers'], (bool) $data['is_steering']);
         $body = $pageHeader
-            . $guide
-            . $prioCard
             . $filterBar
             . $treeHtml
             . $modals;
 
-        return LayoutView::render('Per-Person Tracker', $body, $session);
+        return LayoutView::render('Per-Person Tracker', $body, $session, $cycleCtx);
     }
 
     /**
@@ -538,35 +964,40 @@ final class V4PortalController
      */
     public function showEvaluationTool(array $session, array $query): string
     {
-        $prog = strtoupper((string) ($query['program'] ?? 'BSCS'));
-        $isSteering = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
+        $cycleCtx = $this->cycleContext($session, $query);
+        $activeCycle = $cycleCtx['active'];
+        $svc = new EvaluationService($this->pdo);
+        $allowedProgs = $svc->listProgramsForCycle($activeCycle);
+        $prog = strtoupper((string) ($query['program'] ?? ($allowedProgs[0] ?? 'BSCS')));
+        $isSteering = \App\Security\Rbac::isSteeringCommittee($session['roles'] ?? []);
         $this->viewerOfficerId = (int) $session['officer_id'];
         $showArchived = $isSteering && (($query['show_archived'] ?? '') === '1');
-        $svc = new V4EvaluationService($this->pdo);
-        $tree = $svc->getProgramEvaluationTree($prog, $showArchived);
+        $tree = $svc->getProgramEvaluationTree($prog, $showArchived, $activeCycle);
 
-        $guide = LayoutView::v4GuideBanner(
-            'See how each program (BSCS, BSEMC, BSIS) scores against the official CHED Evaluation Tool.',
-            'Expand any CHED area, open its Focus Workbench to update deliverables, or open Print / Preview.',
-            '1. Pick a program tab • 2. Click Open Workbench on an area • 3. Use Print / Preview anytime.'
-        );
+        $helpPopover = '<div class="popover-anchor">'
+            . '<button type="button" id="eval-help-btn" class="btn-acts btn-acts-outline" data-popover-btn="eval-help-popover" aria-expanded="false">? Help</button>'
+            . '<div id="eval-help-popover" class="popover-menu is-help" hidden>'
+            . '<div class="popover-head"><span>Evaluation Tool Guide</span></div>'
+            . '<p class="muted-sm">1. Pick a program tab &bull; 2. Expand requirements or click Open Workbench &bull; 3. Use Print / Preview anytime.</p>'
+            . '</div></div>';
 
         $pageHeader = '<div class="page-header">'
             . '<div><h1>Per-Program Evaluation Tool Tracker</h1>'
             . '<p class="page-subtitle">Weighted point-system % rollups (Not Started 0 &bull; Drafting 0.25 &bull; For Review 0.5 &bull; Finalized 1.0) with workbench sync.</p></div>'
             . '<div class="header-actions">'
+            . $helpPopover
             . '<a class="btn-acts btn-acts-outline" href="/binder-kit/print?program=' . LayoutView::e((string) $tree['program_code']) . '">Physical Binder Kit</a>'
             . '<a class="btn-acts btn-acts-primary" href="/instrument/print?program=' . LayoutView::e((string) $tree['program_code']) . '">Print / Preview</a>'
             . '</div></div>';
 
         // Program tabs matching Stitch V4 .prog-tabs / .prog-btn-group / .prog-tab-btn
         $progPcts = [];
-        foreach (V4EvaluationService::PROGRAMS as $p) {
-            $pTree = $p === $tree['program_code'] ? $tree : $svc->getProgramEvaluationTree($p);
+        foreach ($allowedProgs as $p) {
+            $pTree = $p === $tree['program_code'] ? $tree : $svc->getProgramEvaluationTree($p, false, $activeCycle);
             $progPcts[$p] = (float) $pTree['program_pct'];
         }
         $tabs = '<div class="prog-tabs" role="region" aria-label="Program Selector"><div class="prog-btn-group" role="tablist" aria-label="Select Degree Program">';
-        foreach (V4EvaluationService::PROGRAMS as $p) {
+        foreach ($allowedProgs as $p) {
             $cls = $p === $tree['program_code'] ? 'prog-tab-btn is-active' : 'prog-tab-btn';
             $tabs .= '<a class="' . $cls . '" href="/evaluation-tool?program=' . $p . '">' . $p . ' (' . $progPcts[$p] . '%)</a>';
         }
@@ -581,7 +1012,7 @@ final class V4PortalController
             . '</div></div>';
 
         $delivsBySec = $tree['deliverables_by_section'] ?? [];
-        $trackerSvc = new V4TrackerService($this->pdo);
+        $trackerSvc = new TrackerService($this->pdo);
         $officers = $trackerSvc->listActiveOfficers();
         $csrf = LayoutView::e((string) $session['csrf_token']);
 
@@ -632,8 +1063,7 @@ final class V4PortalController
                 $tbodyHtml .= '<tr data-part="' . $partSlug . '"' . $rowBgCls . '>'
                     . '<td><span class="mono-code">' . LayoutView::e((string) $row['section_code']) . '</span></td>'
                     . '<td><strong>' . LayoutView::e((string) $row['title']) . '</strong><div class="muted-sm">' . LayoutView::e((string) $row['governing_basis']) . '</div>'
-                    . '<div class="row-actions-wrap mt-xs">' . $expandBtn . $editCritBtn
-                    . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e($wbUrl) . '">Open Workbench</a></div></td>'
+                    . '<div class="row-actions-wrap mt-xs">' . $expandBtn . $editCritBtn . '</div></td>'
                     . '<td><span class="badge-acts ' . $statusCls . '">' . LayoutView::e((string) $row['display_status']) . '</span><div class="sub-counts">' . $calcTag . '</div></td>'
                     . '<td class="num-cell">' . $finL . ' / ' . $totL . '</td>'
                     . '<td><div class="wb-prog-head"><span>Weighted Progress</span><span class="num-cell">' . $pctL . '%</span></div>'
@@ -668,7 +1098,7 @@ final class V4PortalController
             . '<tbody>' . $tbodyHtml . '</tbody></table></div></section>';
 
         $modals = $this->renderSharedModals($csrf, $officers, $isSteering, (string) $tree['program_code'], 0);
-        return LayoutView::render('Per-Program Evaluation Tool', $pageHeader . $guide . $syncStrip . $tabs . $unifiedCard . $modals, $session);
+        return LayoutView::render('Per-Program Evaluation Tool', $pageHeader . $syncStrip . $tabs . $unifiedCard . $modals, $session, $cycleCtx);
     }
 
     /**
@@ -679,11 +1109,13 @@ final class V4PortalController
      */
     public function showCriterionWorkbench(array $session, array $query): string
     {
+        $cycleCtx = $this->cycleContext($session, $query);
+        $activeCycle = $cycleCtx['active'];
         $prog = strtoupper((string) ($query['program'] ?? 'BSCS'));
         $secId = (int) ($query['section_id'] ?? 1);
         $source = (string) ($query['source'] ?? 'evaluation');
-        $showArchived = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []) && (($query['show_archived'] ?? '') === '1');
-        $wb = (new V4EvaluationService($this->pdo))->getCriterionWorkbench($prog, $secId, (int) $session['officer_id'], $session['roles'] ?? [], $source, $showArchived);
+        $showArchived = \App\Security\Rbac::isSteeringCommittee($session['roles'] ?? []) && (($query['show_archived'] ?? '') === '1');
+        $wb = (new EvaluationService($this->pdo))->getCriterionWorkbench($prog, $secId, (int) $session['officer_id'], $session['roles'] ?? [], $source, $showArchived, $activeCycle);
         $this->viewerOfficerId = (int) $session['officer_id'];
         $csrf = LayoutView::e((string) $session['csrf_token']);
         $crit = $wb['criterion'];
@@ -849,7 +1281,7 @@ final class V4PortalController
             : '';
 
         $leftCol = '<section class="panel-card" aria-label="Focused Area Tracker">'
-            . '<div class="panel-header"><h2>Focused Area Tracker</h2><div class="row-actions-wrap">' . $addFindingBtn . $addTaskBtn . '</div></div>'
+            . '<div class="panel-header"><h2>Focused Area Tracker</h2><div class="row-actions-wrap">' . $addFindingBtn . '</div></div>'
             . '<div class="toolbar-strip"><div class="filter-pills" role="group" aria-label="Filter by Task Type">'
             . '<button type="button" class="filter-pill-btn is-active" data-cw-filter="ALL">All (' . count($wb['tasks']) . ')</button>'
             . '<button type="button" class="filter-pill-btn" data-cw-filter="DOCUMENT">Documents (DOC)</button>'
@@ -915,7 +1347,7 @@ final class V4PortalController
         }
 
         $modals = $this->renderSharedModals($csrf, $wb['officers'], (bool) $wb['is_steering'], $wb['program_code'], (int) $crit['section_id']) . $obsModal . $findingModals;
-        return LayoutView::render('Area Focus Workbench', $breadcrumb . $header . $hero . $leftCol . $obsCard . $modals, $session);
+        return LayoutView::render('Area Focus Workbench', $breadcrumb . $header . $hero . $leftCol . $obsCard . $modals, $session, $cycleCtx);
     }
 
     /**
@@ -923,1115 +1355,222 @@ final class V4PortalController
      *
      * @param array<string, mixed> $session
      */
-    public function renderPrintInstrument(array $session, string $programCode = 'BSCS'): string
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     */
+    public function renderPrintInstrument(array $session, string $programCode = 'BSCS', array $query = []): string
     {
-        $prog = in_array(strtoupper(trim($programCode)), V4EvaluationService::PROGRAMS, true)
-            ? strtoupper(trim($programCode))
-            : 'BSCS';
-        $progTitles = [
-            'BSCS' => 'Bachelor of Science in Computer Science (BSCS)',
-            'BSEMC' => 'Bachelor of Science in Entertainment and Multimedia Computing (BSEMC)',
-            'BSIS' => 'Bachelor of Science in Information Systems (BSIS)',
-        ];
-        $progTitle = $progTitles[$prog] ?? $prog;
-
-        $appStmt = $this->pdo->prepare('SELECT application_id, stage FROM applications WHERE program_code = ? ORDER BY application_id ASC LIMIT 1');
-        $appStmt->execute([$prog]);
-        $appRow = $appStmt->fetch(PDO::FETCH_ASSOC) ?: ['application_id' => 0, 'stage' => 'GP'];
-        $appId = (int) $appRow['application_id'];
-        $stage = strtoupper((string) ($appRow['stage'] ?? 'GP'));
-        $stageLabel = match ($stage) {
-            'GR' => 'GOVERNMENT RECOGNITION',
-            'RENEWAL' => 'RENEWAL OF PERMIT',
-            default => 'INITIAL PERMIT',
-        };
-
-        $engine = new \App\Domain\InstrumentEngineService($this->pdo);
-        $rows = $appId > 0 ? $engine->listInstrumentRows($appId) : [];
-        $ctx = $engine->listStreamlinedExportContext($prog);
-        $bySec = $ctx['by_section'];
-        $findingsBySec = $ctx['findings_by_section'];
-
-        $tree = (new V4EvaluationService($this->pdo))->getProgramEvaluationTree($prog);
-        $overallPct = (float) ($tree['program_pct'] ?? 0);
-
-        $progBtns = '';
-        foreach (V4EvaluationService::PROGRAMS as $p) {
-            $cls = $p === $prog ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
-            $progBtns .= '<a class="' . $cls . '" href="/instrument/print?program=' . $p . '">' . $p . '</a>';
-        }
-
-        $layoutControls = $this->renderPrintLayoutControls('folio', 'landscape', [
-            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
-            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Tags', 'checked' => true],
-            ['attr' => 'data-print-toggle="basis"', 'label' => 'Show CMO / Legal Basis', 'checked' => true],
-            ['attr' => 'data-print-toggle="remarks"', 'label' => 'Show Findings &amp; Remarks', 'checked' => true],
-            ['attr' => 'data-print-toggle="sigs"', 'label' => 'Show Signatories', 'checked' => true],
-        ]);
-
-        $toolbar = '<div class="print-toolbar">'
-            . '<div class="print-toolbar-left">'
-            . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="/evaluation-tool?program=' . $prog . '">&larr; Back to Evaluation Tool</a>'
-            . '<span class="print-toolbar-label">Program:</span>'
-            . '<div class="print-prog-switch">' . $progBtns . '</div>'
-            . '</div>'
-            . '<div class="print-toolbar-right">'
-            . $layoutControls
-            . '<span class="print-hint-pill" data-print-layout-badge>Folio (8.5&quot; x 13&quot;) &bull; Landscape</span>'
-            . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
-            . '</div></div>';
-
-        $renderDocsHtml = static function (array $delivs, string $fallbackUrl): string {
-            if ($delivs === [] && $fallbackUrl === '') {
-                return '<span class="muted-sm">No documents linked yet.</span>';
-            }
-            $out = '<ul class="ched-doc-list">';
-            foreach ($delivs as $d) {
-                $code = LayoutView::e((string) ($d['doc_code'] ?: $d['item_code'] ?? ''));
-                $title = LayoutView::e((string) ($d['required_artifact'] ?? ''));
-                $url = trim((string) ($d['finalized_url'] ?: $d['for_review_url'] ?: ''));
-                $status = LayoutView::e((string) ($d['v4_status'] ?? 'Not Started'));
-                $out .= '<li><strong>' . $code . ':</strong> ' . $title . ' <span class="ched-status-tag">[' . $status . ']</span>'
-                    . ($url !== '' ? '<div><a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">' . LayoutView::e($url) . '</a></div>' : '')
-                    . '</li>';
-            }
-            if ($delivs === [] && $fallbackUrl !== '') {
-                $out .= '<li><a class="ched-drive-link" href="' . LayoutView::e($fallbackUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($fallbackUrl) . '</a></li>';
-            }
-            return $out . '</ul>';
-        };
-
-        $renderFindingsHtml = static function (array $findings): string {
-            if ($findings === []) {
-                return '';
-            }
-            $out = '<ul class="ched-doc-list">';
-            foreach ($findings as $fn) {
-                $out .= '<li><strong>[' . LayoutView::e((string) $fn['tag']) . ']</strong> ' . LayoutView::e((string) $fn['body']) . '</li>';
-            }
-            return $out . '</ul>';
-        };
-
-        $part1Rows = '';
-        $part2Rows = '';
-        $hasProgramMappings = !empty($ctx['deliverables']);
-        foreach ($rows as $sec) {
-            $secCode = strtoupper((string) ($sec['section_code'] ?? ''));
-            if (str_starts_with($secCode, 'SB-')) {
-                continue;
-            }
-            $sid = (int) ($sec['section_id'] ?? 0);
-            $secDelivs = $bySec[$sid] ?? [];
-            if ((string) ($sec['part_type'] ?? '') === 'PART_II') {
-                if ($secCode === 'ADDITIONAL_MATH_REQUIREMENT' && $prog !== 'BSCS') {
-                    continue;
-                }
-                if ($hasProgramMappings && $secDelivs === []) {
-                    continue;
-                }
-            }
-            $areaLbl = LayoutView::e(V4EvaluationService::officialAreaLabel((string) ($sec['section_code'] ?? '')));
-            $minStd = '<strong>' . LayoutView::e((string) ($sec['title'] ?? '')) . '</strong>'
-                . (!empty($sec['governing_basis']) ? '<div class="ched-basis">(' . LayoutView::e((string) $sec['governing_basis']) . ')</div>' : '');
-            $docsHtml = $renderDocsHtml($secDelivs, (string) ($sec['drive_url'] ?? ''));
-            $obsHtml = nl2br(LayoutView::e(trim((string) ($sec['evidence_notes'] ?? ''))));
-            $recHtml = $renderFindingsHtml($findingsBySec[$sid] ?? []);
-
-            $rawStatus = strtoupper((string) ($sec['display_status'] ?? $sec['effective_status'] ?? $sec['status'] ?? 'PENDING'));
-            $secState = ($rawStatus === 'NOT_COMPLIED' || $rawStatus === 'NON_COMPLIANT') ? 'NOT_COMPLIED' : 'PENDING';
-            if ($secState !== 'NOT_COMPLIED' && $secDelivs !== []) {
-                $fin = 0;
-                $act = 0;
-                foreach ($secDelivs as $sd) {
-                    $st = (string) ($sd['v4_status'] ?? 'Not Started');
-                    if ($st === 'Finalized') {
-                        $fin++;
-                    } elseif ($st === 'Drafting' || $st === 'For Review') {
-                        $act++;
-                    }
-                }
-                if ($fin === count($secDelivs)) {
-                    $secState = 'COMPLIED';
-                } elseif ($fin > 0 || $act > 0) {
-                    $secState = 'IN_PROGRESS';
-                }
-            } elseif ($rawStatus === 'COMPLIED') {
-                $secState = 'COMPLIED';
-            }
-
-            if ((string) ($sec['part_type'] ?? '') === 'PART_I') {
-                $stLbl = match ($secState) {
-                    'COMPLIED' => 'Complied',
-                    'NOT_COMPLIED' => 'Not Complied',
-                    'IN_PROGRESS' => 'For Review / Drafting',
-                    default => '',
-                };
-                $part1Rows .= '<tr>'
-                    . '<td class="ched-area-col">' . $areaLbl . '</td>'
-                    . '<td>' . $minStd . '</td>'
-                    . '<td>' . $docsHtml . '</td>'
-                    . '<td>' . $obsHtml . '</td>'
-                    . '<td class="ched-status-col">' . $stLbl . '</td>'
-                    . '<td class="ched-remarks-col">' . $recHtml . '</td>'
-                    . '</tr>';
-            } else {
-                $part2Rows .= '<tr>'
-                    . '<td class="ched-area-col">' . $areaLbl . '</td>'
-                    . '<td>' . $minStd . '</td>'
-                    . '<td>' . $docsHtml . '</td>'
-                    . '<td>' . $obsHtml . '</td>'
-                    . '<td class="ched-check-col">' . ($secState === 'COMPLIED' ? '&#10004;' : '') . '</td>'
-                    . '<td class="ched-check-col">' . ($secState === 'NOT_COMPLIED' ? '&#10004;' : '') . '</td>'
-                    . '<td class="ched-remarks-col">' . $recHtml . '</td>'
-                    . '</tr>';
-            }
-        }
-
-        $recSentence = $overallPct >= 100.0
-            ? "Full compliance verified for {$progTitle}. Recommended for issuance of authority."
-            : "The issuance of the {$stageLabel} for the {$progTitle} program is held in abeyance pending resolution of the noted deficiencies. The HEI is hereby advised to submit its compliance on or before January 28, 2027.";
-
-        $cmoSubtitle = $prog === 'BSEMC'
-            ? '(Based on the Policies, Standards and Guidelines of CMO 02, S. 2014 &amp; CMO 25, S. 2015)'
-            : '(Based on the Policies, Standards and Guidelines of CMO 25, S. 2015)';
-        $part2Header = $prog === 'BSEMC'
-            ? 'PART II: PROGRAM (CMO NO. 02, S. 2014 &amp; CMO NO. 25, S. 2015)'
-            : 'PART II: PROGRAM (CMO NO. 25, S. 2015)';
-        $specLabel = $prog === 'BSEMC' ? 'Digital Animation Technology (DAT) / Game Development (GD)' : '';
-
-        $sheet = '<div class="ched-print-wrap">'
-            . $toolbar
-            . '<div class="print-stage">'
-            . '<div class="ched-print-sheet is-paper-folio is-orient-landscape" id="ched-instrument-sheet" data-default-paper="folio" data-default-orientation="landscape">'
-            . '<div class="ched-revised-line">Revised as of May 28, 2025</div>'
-            . '<div class="ched-letterhead">'
-            . '<img src="/assets/ched-logo.jpg" alt="CHED Seal" class="ched-seal-img">'
-            . '<div class="ched-letterhead-center">'
-            . '<div class="ched-comm-title">COMMISSION ON HIGHER EDUCATION</div>'
-            . '<div class="ched-ncr-title">NATIONAL CAPITAL REGION</div>'
-            . '</div>'
-            . '<img src="/assets/bagong-pilipinas-logo.jpg" alt="Bagong Pilipinas" class="ched-bagong-img">'
-            . '</div>'
-            . '<div class="ched-doc-title-block">'
-            . '<div>EVALUATION INSTRUMENT INFORMATION</div>'
-            . '<div>TECHNOLOGY EDUCATION</div>'
-            . '<div class="ched-doc-sub">' . $cmoSubtitle . '</div>'
-            . '</div>'
-            . '<table class="ched-meta-table"><tbody>'
-            . '<tr><th>NAME OF HEI:</th><td>ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES, INC. (ACTS COLLEGES)</td><th>DATE APPLIED:</th><td>06/19/2026</td></tr>'
-            . '<tr><th>ADDRESS:</th><td>CHICO STREET, NORTH SIGNAL VILLAGE, TAGUIG CITY</td><th>DATE OF EVALUATION / INSPECTION:</th><td>December 10, 2026</td></tr>'
-            . '<tr><th>TYPE OF GOV\'T AUTHORITY BEING APPLIED FOR:</th><td>' . LayoutView::e($stageLabel) . '</td><th>PERSON IN-CHARGE:</th><td>MR. ROCLYN YAMSON / MS. VANESSA N. CAINDOY</td></tr>'
-            . '<tr><th>EFFECTIVITY:</th><td>AY 2027-2028</td><th>CONTACT INFORMATION:</th><td>+63.924.461.2017</td></tr>'
-            . '</tbody></table>'
-            . '<table class="ched-meta-table ched-prog-table"><tbody>'
-            . '<tr><th>PROGRAM:</th><td><strong>' . LayoutView::e($progTitle) . '</strong></td><th>SPECIALIZATION (if any):</th><td>' . LayoutView::e($specLabel) . '</td></tr>'
-            . '</tbody></table>'
-            . '<div class="ched-part-bar">PART I: GENERAL REQUIREMENTS</div>'
-            . '<table class="ched-eval-table"><thead><tr>'
-            . '<th>AREAS</th><th>MINIMUM REQUIREMENTS</th>'
-            . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
-            . '<th>OBSERVATIONS</th><th>COMPLIED OR<br>NOT COMPLIED</th><th class="ched-remarks-col">REMARKS / RECOMMENDATIONS / SUGGESTIONS</th>'
-            . '</tr></thead><tbody>' . $part1Rows . '</tbody></table>'
-            . '<div class="ched-part-bar mt-md">' . $part2Header . '</div>'
-            . '<table class="ched-eval-table"><thead><tr>'
-            . '<th>AREAS OF EVALUATION</th><th>MINIMUM STANDARDS</th>'
-            . '<th>DOCUMENTS REQUIRED<br><span class="ched-hdr-sub">(INSERT LINKS TO SUPPORTING DOCUMENTS)</span></th>'
-            . '<th>ANALYSIS OF ACTUAL SITUATION/OBSERVATION</th><th>COMPLIED</th><th>NOT COMPLIED</th><th class="ched-remarks-col">RECOMMENDATION / REMARKS</th>'
-            . '</tr></thead><tbody>' . $part2Rows . '</tbody></table>';
-        $evaluators = V4EvaluationService::programEvaluators($prog);
-        $sheet .= '<div class="ched-rec-block"><strong>RECOMMENDATION:</strong> ' . LayoutView::e($recSentence) . '</div>'
-            . '<div class="ched-sig-section"><div class="ched-sig-heading">Evaluated by:</div>'
-            . '<div class="ched-sig-grid">'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">' . LayoutView::e($evaluators[0]) . '</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">' . LayoutView::e($evaluators[1]) . '</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">&nbsp;</div><div class="ched-sig-role">RQAT MEMBER</div></div>'
-            . '<div class="ched-sig-box"><div class="ched-sig-line">MARIDEL T. NEGRADAS</div><div class="ched-sig-role">CHED NCR Education Supervisor II<br>Program In-charge</div></div>'
-            . '</div>'
-            . '<div class="ched-sig-heading mt-md">Conforme:</div>'
-            . '<div class="ched-sig-grid">'
-            . '<div class="ched-sig-box is-left"><div class="ched-sig-name-plain">MR. ROCLYN B. YAMSON</div><div class="ched-sig-role-left">Dean, Institute of Information and Communications Technology<br>Asian Christian Technological School and Colleges<br><strong>Date: Dec. 10, 2026</strong></div></div>'
-            . '<div class="ched-sig-box is-left"><div class="ched-sig-name-plain">PASTOR JAYVIE G. VALENZUELA</div><div class="ched-sig-role-left">HR Department Head<br>Asian Christian Technological School and Colleges</div></div>'
-            . '</div></div>'
-            . '</div></div></div>';
-
-        return LayoutView::render('Print / Preview Official Evaluation Tool — ' . $prog, $sheet, $session);
+        return (new PrintToolkitController($this->pdo))->renderPrintInstrument($session, $programCode, $query);
     }
 
     /**
-     * Physical Printing Toolkit: Binder Covers, Master TOC, Per-Criterion Title & TOC Pages, Spine Labels, and Divider Tabs.
-     *
      * @param array<string, mixed> $session
      * @param array<string, mixed> $query
      */
     public function renderBinderToolkit(array $session, array $query): string
     {
-        $prog = strtoupper(trim((string) ($query['program'] ?? 'BSCS')));
-        if (!in_array($prog, V4EvaluationService::PROGRAMS, true)) {
-            $prog = 'BSCS';
-        }
-        $part = strtoupper(trim((string) ($query['part'] ?? 'PART_I')));
-        if (!in_array($part, ['PART_I', 'PART_II'], true)) {
-            $part = 'PART_I';
-        }
-        $binderFilter = strtolower(trim((string) ($query['binder_filter'] ?? 'all')));
-        if (!in_array($binderFilter, ['all', 'missing', 'in_binder'], true)) {
-            $binderFilter = 'all';
-        }
-
-        $eval = new V4EvaluationService($this->pdo);
-        $tree = $eval->getProgramEvaluationTree($prog);
-        $delivsBySec = $tree['deliverables_by_section'] ?? [];
-        $partData = $tree['parts'][$part] ?? ['label' => ($part === 'PART_I' ? 'Part I: General Requirements' : 'Part II: Program Requirements'), 'rows' => []];
-        $partLabel = $part === 'PART_I' ? 'Part I: General Requirements' : 'Part II: Program Requirements';
-        $volLabel = $part === 'PART_I' ? 'Binder Vol. I — Institutional & General Requirements' : 'Binder Vol. II — ' . $prog . ' Program Requirements';
-        $progTitles = [
-            'BSCS' => 'Bachelor of Science in Computer Science (BSCS)',
-            'BSEMC' => 'Bachelor of Science in Entertainment and Multimedia Computing (BSEMC)',
-            'BSIS' => 'Bachelor of Science in Information Systems (BSIS)',
-        ];
-        $progInstitutes = [
-            'BSCS' => 'IICT',
-            'BSEMC' => 'IICT',
-            'BSIS' => 'IICT',
-        ];
-        $progTitle = $progTitles[$prog] ?? $prog;
-        $progInst = $progInstitutes[$prog] ?? 'IICT';
-        $docCode = 'ACTS-RQAT-' . $prog . '-' . ($part === 'PART_I' ? 'PT1' : 'PT2') . '-001';
-        $volHeading = $prog . ' ' . ($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II');
-        $partUpper = strtoupper($partLabel);
-        $toolkitHeaderLine = $prog . ' PHYSICAL PRINTING TOOLKIT &mdash; ' . $partUpper;
-        $docCode = 'ACTS-RQAT-' . $prog . '-' . ($part === 'PART_I' ? 'PT1' : 'PT2') . '-001';
-        $volHeading = $prog . ' ' . ($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II');
-        $partUpper = strtoupper($partLabel);
-        $toolkitHeaderLine = $prog . ' PHYSICAL PRINTING TOOLKIT &mdash; ' . $partUpper;
-
-        $sections = [];
-        $totalItems = 0;
-        $inBinderCount = 0;
-        $tabNum = 1;
-        foreach ($partData['rows'] as $row) {
-            $sid = (int) $row['section_id'];
-            $allItems = $delivsBySec[$sid] ?? [];
-            $secTotal = count($allItems);
-            $secInBinder = count(array_filter($allItems, static fn (array $d): bool => !empty($d['in_binder'])));
-            $totalItems += $secTotal;
-            $inBinderCount += $secInBinder;
-
-            $filtered = array_values(array_filter($allItems, static function (array $d) use ($binderFilter): bool {
-                $ib = !empty($d['in_binder']);
-                if ($binderFilter === 'missing') {
-                    return !$ib;
-                }
-                if ($binderFilter === 'in_binder') {
-                    return $ib;
-                }
-                return true;
-            }));
-
-            $sections[] = [
-                'tab_num' => $tabNum++,
-                'section_id' => $sid,
-                'section_code' => (string) $row['section_code'],
-                'area_label' => V4EvaluationService::officialAreaLabel((string) $row['section_code']),
-                'title' => (string) $row['title'],
-                'governing_basis' => (string) ($row['governing_basis'] ?? ''),
-                'total_count' => $secTotal,
-                'in_binder_count' => $secInBinder,
-                'items' => $filtered,
-            ];
-        }
-
-        $progBtns = '';
-        foreach (V4EvaluationService::PROGRAMS as $p) {
-            $cls = $p === $prog ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
-            $progBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $p . '&amp;part=' . $part . '&amp;binder_filter=' . $binderFilter . '">' . $p . '</a>';
-        }
-        $partBtns = '';
-        foreach (['PART_I' => 'Part I Binder', 'PART_II' => 'Part II Binder'] as $pk => $pLbl) {
-            $cls = $pk === $part ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
-            $partBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $prog . '&amp;part=' . $pk . '&amp;binder_filter=' . $binderFilter . '">' . $pLbl . '</a>';
-        }
-        $filterBtns = '';
-        foreach (['all' => 'All Items', 'missing' => 'Missing Only', 'in_binder' => 'In Binder Only'] as $fk => $fLbl) {
-            $cls = $fk === $binderFilter ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
-            $filterBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $prog . '&amp;part=' . $part . '&amp;binder_filter=' . $fk . '">' . $fLbl . '</a>';
-        }
-
-        $layoutControls = $this->renderPrintLayoutControls('folio', 'portrait', [
-            ['attr' => 'data-print-toggle="cover"', 'label' => 'Include Binder Cover', 'checked' => true],
-            ['attr' => 'data-print-toggle="toc"', 'label' => 'Include Master Binder TOC', 'checked' => true],
-            ['attr' => 'data-print-toggle="sections"', 'label' => 'Include Section Title &amp; TOC Pages', 'checked' => true],
-            ['attr' => 'data-print-toggle="spines"', 'label' => 'Include Spine Labels (2&quot; &amp; 3&quot;)', 'checked' => true],
-            ['attr' => 'data-print-toggle="tabs"', 'label' => 'Include Divider Tab Strips', 'checked' => true],
-            ['attr' => 'data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
-            ['attr' => 'data-print-toggle="qr"', 'label' => 'Show QR Codes (Official Records)', 'checked' => true],
-            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => false],
-            ['attr' => 'data-print-toggle="in-binder"', 'label' => 'Show In Binder Column', 'checked' => true],
-            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Column', 'checked' => true],
-        ]);
-
-        $toolbar = '<div class="print-toolbar">'
-            . '<div class="print-toolbar-left">'
-            . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="/evaluation-tool?program=' . $prog . '">&larr; Back to Evaluation Tool</a>'
-            . '<span class="print-toolbar-label">Program:</span><div class="print-prog-switch">' . $progBtns . '</div>'
-            . '<span class="print-toolbar-label">Binder:</span><div class="print-prog-switch">' . $partBtns . '</div>'
-            . '<span class="print-toolbar-label">Show:</span><div class="print-prog-switch">' . $filterBtns . '</div>'
-            . '</div>'
-            . '<div class="print-toolbar-right">'
-            . $layoutControls
-            . '<span class="print-hint-pill" data-print-layout-badge>Folio (8.5&quot; x 13&quot;) &bull; Portrait</span>'
-            . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
-            . '</div></div>';
-
-        $chairStmt = $this->pdo->prepare(
-            "SELECT officer_id, full_name, first_name, middle_name, last_name, honorific, credentials, institutional_title, committee_designation
-             FROM officers
-             WHERE is_active = 1 AND (institutional_title LIKE ? OR committee_designation LIKE ?)
-             ORDER BY officer_id ASC LIMIT 1"
-        );
-        $chairLike = '%' . $prog . '%Chair%';
-        $chairStmt->execute([$chairLike, $chairLike]);
-        $chairRow = $chairStmt->fetch(PDO::FETCH_ASSOC) ?: ['officer_id' => 0, 'full_name' => 'Program Chair', 'institutional_title' => $prog . ' Program Chair', 'committee_designation' => ''];
-        $chairOfficerId = (int) ($chairRow['officer_id'] ?? 0);
-        $chairFormal = \App\Domain\RosterRepository::formatFormalName($chairRow);
-        $chairDesig = trim((string) ($chairRow['committee_designation'] ?? ''));
-        $chairRoleText = ($chairDesig !== '' && stripos($chairDesig, $prog) !== false)
-            ? $chairDesig
-            : (string) $chairRow['institutional_title'];
-        $approvalTableHtml = $this->buildApprovalSignatoryTable($chairOfficerId, $chairFormal, $chairRoleText);
-
-        $binderPct = $totalItems > 0 ? round(($inBinderCount / $totalItems) * 100, 1) : 0.0;
-        $coverPage = '<section class="binder-cover-page">'
-            . '<div class="binder-cover-top">'
-            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-cover-seal">'
-            . '<div class="binder-cover-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
-            . '<div class="binder-cover-motto">&ldquo;Educating Minds, Upgrading Skills, Building Character Lives for the Glory of God.&rdquo;</div>'
-            . '<div class="binder-cover-archive">CHED-RQAT COMPLIANCE &amp; ACCREDITATION PHYSICAL EVIDENCE ARCHIVE</div>'
-            . '</div>'
-            . '<div class="binder-vol-banner">'
-            . '<div class="binder-vol-code">' . LayoutView::e($volHeading) . '</div>'
-            . '<h1 class="binder-vol-part">' . LayoutView::e($partUpper) . '</h1>'
-            . '<div class="binder-vol-sub">' . LayoutView::e($progTitle) . ' &bull; AY 2027&ndash;2028 Initial GP Filing</div>'
-            . '</div>'
-            . '<table class="ched-eval-table binder-kpi-table"><thead><tr>'
-            . '<th>TOTAL SECTIONS</th><th>TOTAL EXHIBITS</th><th>IN BINDER</th><th>TARGET AUTHORITY</th>'
-            . '</tr></thead><tbody><tr>'
-            . '<td class="binder-center"><strong>' . count($sections) . '</strong></td>'
-            . '<td class="binder-center"><strong>' . $totalItems . '</strong></td>'
-            . '<td class="binder-center"><strong>' . $inBinderCount . ' / ' . $totalItems . ' (' . $binderPct . '%)</strong></td>'
-            . '<td class="binder-center"><strong>AY 2027&ndash;2028 GP</strong></td>'
-            . '</tr></tbody></table>'
-            . '<div class="binder-ctrl-notice"><strong>Document Control Notice:</strong> Document Code: ' . LayoutView::e($docCode)
-            . ' &nbsp;|&nbsp; Rev. 00 &nbsp;|&nbsp; CONTROLLED COPY &nbsp;|&nbsp; CHED-NCR Ref. No. 2026-11-16684 &nbsp;|&nbsp; Internal Gate: January 9, 2027 &nbsp;|&nbsp; CHED Hard-Stop: January 27, 2027</div>'
-            . '<div class="binder-rev-heading">Document Approval &amp; Revision History (Initial Release)</div>'
-            . $approvalTableHtml
-            . '<table class="ched-eval-table binder-rev-table"><thead><tr>'
-            . '<th>Rev. No.</th><th>Effective Date</th><th>Section</th><th>Summary of Change</th><th>Reason / Trigger</th><th>Approved By</th>'
-            . '</tr></thead><tbody><tr>'
-            . '<td class="binder-center"><strong>Rev. 00</strong></td>'
-            . '<td class="binder-center">2027-01-01</td>'
-            . '<td class="binder-center">All Tabs</td>'
-            . '<td>Initial controlled release of ' . LayoutView::e($volHeading) . ' (' . LayoutView::e($partLabel) . ') Physical Printing Toolkit with standardized ACTS branding, Folio Portrait setup, clean tables, and verified doc codes.</td>'
-            . '<td class="binder-center">CHED-NCR GP Filing Readiness</td>'
-            . '<td class="binder-center">College President</td>'
-            . '</tr></tbody></table>'
-            . '</section>';
-
-        $masterMax = ['tab' => 4, 'code' => 12, 'title' => 24, 'filed' => 5, 'in_binder' => 9];
-        $secMax = ['num' => 2, 'in_binder' => 9, 'code' => 10, 'req' => 45, 'pic' => 8, 'status' => 6, 'qr' => 9];
-        foreach ($sections as $sec) {
-            $masterMax['tab'] = max($masterMax['tab'], strlen('Tab ' . $sec['tab_num']));
-            $masterMax['code'] = max($masterMax['code'], strlen((string) $sec['section_code']));
-            $masterMax['title'] = max($masterMax['title'], strlen((string) $sec['area_label'] . ' — ' . (string) $sec['title']));
-            $masterMax['filed'] = max($masterMax['filed'], strlen($sec['in_binder_count'] . ' / ' . $sec['total_count']));
-            $secMax['num'] = max($secMax['num'], strlen((string) count($sec['items'])));
-            foreach ($sec['items'] as $item) {
-                $c = (string) ($item['doc_code'] ?: $item['item_code'] ?? '');
-                $t = (string) ($item['required_artifact'] ?? '');
-                $d = trim((string) ($item['requirement_description'] ?? ''));
-                $p = (string) ($item['lead_name'] ?? '');
-                $s = (string) ($item['v4_status'] ?? 'Not Started');
-                $secMax['code'] = max($secMax['code'], strlen($c));
-                $secMax['req'] = max($secMax['req'], strlen($t) + ($d !== '' ? (int) ceil(strlen($d) * 0.5) : 0));
-                $secMax['pic'] = max($secMax['pic'], strlen($p));
-                $secMax['status'] = max($secMax['status'], strlen($s));
-            }
-        }
-        $masterW = $this->computeBinderColumnWidths([
-            'tab' => ['chars' => $masterMax['tab'], 'min' => 6.5, 'max' => 8.5],
-            'code' => ['chars' => $masterMax['code'], 'min' => 20.0, 'max' => 27.0],
-            'title' => ['chars' => $masterMax['title'], 'min' => 48.0, 'max' => 62.0],
-            'filed' => ['chars' => $masterMax['filed'], 'min' => 7.0, 'max' => 9.0],
-            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 7.5, 'max' => 9.5],
-        ], 'title');
-        $secW = $this->computeBinderColumnWidths([
-            'num' => ['chars' => $secMax['num'], 'min' => 3.5, 'max' => 4.5],
-            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 7.5, 'max' => 9.5],
-            'code' => ['chars' => $secMax['code'], 'min' => 11.5, 'max' => 14.5],
-            'req' => ['chars' => $secMax['req'], 'min' => 42.0, 'max' => 58.0],
-            'pic' => ['chars' => $secMax['pic'], 'min' => 13.0, 'max' => 16.0],
-            'status' => ['chars' => $secMax['status'], 'min' => 7.5, 'max' => 10.0],
-            'qr' => ['chars' => $secMax['qr'], 'min' => 7.5, 'max' => 9.5],
-        ], 'req');
-
-        $masterRows = '';
-        foreach ($sections as $sec) {
-            $allFiled = $sec['total_count'] > 0 && $sec['in_binder_count'] >= $sec['total_count'];
-            $boxMark = $allFiled ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-chk-inline">&#9744; YES &nbsp; &#9744; NO</span>';
-            $masterRows .= '<tr>'
-                . '<td class="binder-center"><strong>Tab ' . $sec['tab_num'] . '</strong></td>'
-                . '<td class="binder-center"><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
-                . '<td><strong>' . LayoutView::e($sec['area_label']) . '</strong> &mdash; ' . LayoutView::e($sec['title']) . '</td>'
-                . '<td class="binder-center"><strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</strong></td>'
-                . '<td class="binder-center binder-check-cell binder-inbinder-col">' . $boxMark . '</td>'
-                . '</tr>';
-        }
-        $docHeaderHtml = '<table class="binder-ctrl-hdr"><tbody><tr>'
-            . '<td class="binder-ctrl-logo"><img src="/assets/acts-seal.png" alt="ACTS Seal"></td>'
-            . '<td class="binder-ctrl-brand">'
-            . '<div class="binder-ctrl-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
-            . '<div class="binder-ctrl-motto">&ldquo;Educating Minds, Building Character Lives for the Glory of God.&rdquo;</div>'
-            . '<div class="binder-ctrl-sub">' . $toolkitHeaderLine . '</div>'
-            . '</td>'
-            . '<td class="binder-ctrl-meta-cell">'
-            . '<table class="binder-ctrl-meta"><tbody>'
-            . '<tr><th>Document Code:</th><td>' . LayoutView::e($docCode) . '</td></tr>'
-            . '<tr><th>Rev. No. / Status:</th><td>Rev. 00 &nbsp;|&nbsp; CONTROLLED COPY</td></tr>'
-            . '<tr><th>Effective Date:</th><td>January 1, 2027</td></tr>'
-            . '</tbody></table>'
-            . '</td>'
-            . '</tr></tbody></table>';
-
-        $docFooterHtml = '<div class="binder-ctrl-ftr">'
-            . '<div class="binder-ctrl-ftr-left">'
-            . '<div><strong>CONTROLLED COPY</strong> &nbsp;|&nbsp; Review Cycle: Annual / upon CHED issuance &nbsp;|&nbsp; Printed copies are UNCONTROLLED unless stamped. Superseded copies: OBSOLETE.</div>'
-            . '<div>Main: 503 Eagle St., Brgy. Pinagsama, Taguig City &nbsp;|&nbsp; Annex: Chico St., North Signal Village, Taguig City &nbsp;|&nbsp; www.actscolleges.edu.ph</div>'
-            . '</div>'
-            . '<div class="binder-ctrl-ftr-right">'
-            . '<div>CHED-NCR Ref. No. 2026-11-16684</div>'
-            . '<div>AY 2027&ndash;2028 GP Filing</div>'
-            . '</div></div>';
-
-        $wrapCtrlChrome = static fn (string $innerHtml): string => '<table class="binder-print-shell">'
-            . '<thead><tr><td>' . $docHeaderHtml . '</td></tr></thead>'
-            . '<tfoot><tr><td>' . $docFooterHtml . '</td></tr></tfoot>'
-            . '<tbody><tr><td>' . $innerHtml . '</td></tr></tbody>'
-            . '</table>';
-
-        $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
-            . $wrapCtrlChrome(
-                '<div class="binder-toc-sub">' . LayoutView::e($prog . ' — ' . $partLabel) . '</div>'
-                . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
-                . '<p class="binder-toc-note">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
-                . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                . '<th class="binder-center" data-base-width="' . $masterW['tab'] . '" style="width:' . $masterW['tab'] . '%">Tab</th>'
-                . '<th class="binder-center" data-base-width="' . $masterW['code'] . '" style="width:' . $masterW['code'] . '%">Section Code</th>'
-                . '<th data-binder-primary-col="1" data-base-width="' . $masterW['title'] . '" style="width:' . $masterW['title'] . '%">Part / Area Criterion</th>'
-                . '<th class="binder-center" data-base-width="' . $masterW['filed'] . '" style="width:' . $masterW['filed'] . '%">Filed</th>'
-                . '<th class="binder-center binder-inbinder-col" data-base-width="' . $masterW['in_binder'] . '" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
-                . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
-            )
-            . '</section>';
-
-        $sectionPages = '';
-        $tabPairs = array_chunk($sections, 2);
-        $tabStripRows = '';
-        foreach ($tabPairs as $pair) {
-            $left = $pair[0];
-            $right = $pair[1] ?? null;
-            $leftHtml = '<div class="binder-strip-top">TAB ' . $left['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($prog) . '</div>'
-                . '<div class="binder-strip-name">' . LayoutView::e($left['area_label']) . '</div>'
-                . '<div class="binder-strip-code">' . LayoutView::e($left['section_code']) . '</div>';
-            $rightHtml = $right !== null
-                ? '<div class="binder-strip-top">TAB ' . $right['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($prog) . '</div>'
-                . '<div class="binder-strip-name">' . LayoutView::e($right['area_label']) . '</div>'
-                . '<div class="binder-strip-code">' . LayoutView::e($right['section_code']) . '</div>'
-                : '&mdash;';
-            $tabStripRows .= '<tr><td class="binder-center">' . $leftHtml . '</td><td class="binder-center">' . $rightHtml . '</td></tr>';
-        }
-        foreach ($sections as $sec) {
-
-            if ($binderFilter !== 'all' && $sec['items'] === []) {
-                continue;
-            }
-            $itemRows = '';
-            $seq = 1;
-            foreach ($sec['items'] as $item) {
-                $ib = !empty($item['in_binder']);
-                $chkGlyph = $ib
-                    ? '<span class="binder-pill-ok">&#9745; YES</span>'
-                    : '<div class="binder-chk-stack"><span>&#9744; YES</span><span>&#9744; NO</span></div>';
-                $code = LayoutView::e((string) ($item['doc_code'] ?: $item['item_code'] ?? ''));
-                $title = LayoutView::e((string) ($item['required_artifact'] ?? ''));
-                $desc = trim((string) ($item['requirement_description'] ?? ''));
-                $url = trim((string) ($item['finalized_url'] ?: $item['for_review_url'] ?: ''));
-                $status = LayoutView::e((string) ($item['v4_status'] ?? 'Not Started'));
-                $pic = LayoutView::e((string) ($item['lead_name'] ?? ''));
-                $qrHtml = '<span class="muted-sm">&mdash;</span>';
-                if ($url !== '') {
-                    $qrPayload = (string) preg_replace('/[?&]usp=[^&]+$/', '', $url);
-                    try {
-                        $qrHtml = '<div class="binder-qr-wrap" title="' . LayoutView::e($url) . '">'
-                            . QrSvgRenderer::render($qrPayload, 2, 2, 'Official Record QR Code')
-                            . '</div>';
-                    } catch (\Throwable) {
-                        $qrHtml = '<a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">Open</a>';
-                    }
-                }
-                $itemRows .= '<tr>'
-                    . '<td class="binder-center"><strong>' . $seq++ . '</strong></td>'
-                    . '<td class="binder-center binder-check-cell binder-inbinder-col">' . $chkGlyph . '</td>'
-                    . '<td class="binder-center"><span class="mono-code">' . $code . '</span></td>'
-                    . '<td><div class="binder-req-title">' . $title . '</div>'
-                    . ($desc !== '' ? '<div class="pchk-req-desc">' . LayoutView::e($desc) . '</div>' : '')
-                    . ($url !== '' ? '<div><a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">' . LayoutView::e($url) . '</a></div>' : '')
-                    . '</td>'
-                    . '<td class="binder-center">' . $pic . '</td>'
-                    . '<td class="binder-center ched-status-tag">' . $status . '</td>'
-                    . '<td class="binder-center binder-qr-col">' . $qrHtml . '</td>'
-                    . '</tr>';
-            }
-            if ($itemRows === '') {
-                $itemRows = '<tr><td colspan="7" class="binder-center muted-sm">No requirements mapped to this criterion yet.</td></tr>';
-            }
-
-            $sectionPages .= '<section class="binder-section-title-page binder-page-break">'
-                . '<div class="binder-divider-kicker">CHED-RQAT PHYSICAL BINDER DIVIDER</div>'
-                . '<div class="binder-divider-center">'
-                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-divider-seal">'
-                . '<div class="binder-divider-tab">SECTION TAB ' . $sec['tab_num'] . '</div>'
-                . '<h2 class="binder-sec-cover-title">' . LayoutView::e($sec['area_label']) . '</h2>'
-                . '<div class="binder-divider-crit">' . LayoutView::e($sec['title']) . '</div>'
-                . ($sec['governing_basis'] !== '' ? '<div class="binder-divider-basis">Governing Basis: ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
-                . '<table class="ched-eval-table binder-divider-table"><thead><tr>'
-                . '<th>SECTION CODE</th><th>TOTAL EXHIBITS</th><th>IN BINDER</th>'
-                . '</tr></thead><tbody><tr>'
-                . '<td class="binder-center"><strong>' . LayoutView::e($sec['section_code']) . '</strong></td>'
-                . '<td class="binder-center">' . $sec['total_count'] . '</td>'
-                . '<td class="binder-center">' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</td>'
-                . '</tr></tbody></table>'
-                . '<div class="binder-divider-foot">Program: ' . LayoutView::e($progTitle) . ' &nbsp;|&nbsp; Section: Tab ' . $sec['tab_num'] . ' (' . LayoutView::e($sec['section_code']) . ')</div>'
-                . '</div></section>'
-                . '<section class="binder-section-page binder-page-break">'
-                . $wrapCtrlChrome(
-                    '<h2 class="binder-sec-bar-title">TAB ' . $sec['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($sec['area_label']) . '</h2>'
-                    . '<div class="binder-sec-subline"><strong>Section Table of Contents &mdash; Section Criterion:</strong> ' . LayoutView::e($sec['title'])
-                    . ($sec['governing_basis'] !== '' ? ' &nbsp;|&nbsp; <strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) : '') . '</div>'
-                    . '<div class="binder-sec-subline"><strong>Section Code:</strong> ' . LayoutView::e($sec['section_code'])
-                    . ' &nbsp;|&nbsp; <strong>Physical Filing Status:</strong> ' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</div>'
-                    . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                    . '<th class="binder-center" data-base-width="' . $secW['num'] . '" style="width:' . $secW['num'] . '%">#</th>'
-                    . '<th class="binder-center binder-inbinder-col" data-base-width="' . $secW['in_binder'] . '" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
-                    . '<th class="binder-center" data-base-width="' . $secW['code'] . '" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
-                    . '<th data-binder-primary-col="1" data-base-width="' . $secW['req'] . '" style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
-                    . '<th class="binder-center" data-base-width="' . $secW['pic'] . '" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
-                    . '<th class="binder-center ched-status-tag" data-base-width="' . $secW['status'] . '" style="width:' . $secW['status'] . '%">Status</th>'
-                    . '<th class="binder-center binder-qr-col" data-base-width="' . $secW['qr'] . '" style="width:' . $secW['qr'] . '%">QR</th>'
-                    . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
-                )
-                . '</section>';
-        }
-
-        $spinesAndTabsPage = '<div class="binder-spines-tabs-page binder-page-break">'
-            . $wrapCtrlChrome(
-                '<section class="binder-spines-page">'
-                . '<h2 class="binder-toc-heading">Binder Spine Labels (2-Inch &amp; 3-Inch Cut-Outs)</h2>'
-                . '<p class="binder-toc-note">Print and trim along the dashed border to insert into the clear spine pocket of your 2-inch or 3-inch ring binder.</p>'
-                . '<div class="binder-spines-frame">'
-                . '<div class="binder-spine-box is-2in">'
-                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
-                . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
-                . '<div class="binder-spine-part">' . LayoutView::e($part === 'PART_I' ? 'PART I: GENERAL' : 'PART II: PROGRAM') . '</div>'
-                . '<div class="binder-spine-sub">CHED-RQAT Archive<br>2&quot; Spine &bull; AY 2027&ndash;2028</div>'
-                . '</div>'
-                . '<div class="binder-spine-box is-3in">'
-                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
-                . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
-                . '<div class="binder-spine-part">' . LayoutView::e($partLabel) . '</div>'
-                . '<div class="binder-spine-sub">CHED-RQAT Archive<br>3&quot; Spine &bull; AY 2027&ndash;2028</div>'
-                . '</div>'
-                . '</div></section>'
-                . '<section class="binder-tabs-page">'
-                . '<h2 class="binder-toc-heading">Divider Tab Strips (Printable Tab Titles)</h2>'
-                . '<p class="binder-toc-note">Cut along the borders and insert into standard plastic divider tabs in order (Tab 1 to Tab ' . count($sections) . ').</p>'
-                . '<table class="ched-eval-table binder-table binder-strip-table"><thead><tr>'
-                . '<th class="binder-center" style="width:50%">Left Tab Strip</th><th class="binder-center" style="width:50%">Right Tab Strip</th>'
-                . '</tr></thead><tbody>' . $tabStripRows . '</tbody></table>'
-                . '<div class="binder-timeline-note"><strong>Timeline Reminder:</strong> Asian Christian Technological School &amp; Colleges, Inc. (Est. 2008) &nbsp;|&nbsp; CHED-NCR Ref. No. 2026-11-16684 &nbsp;|&nbsp; Internal Gate: January 9, 2027 &nbsp;|&nbsp; CHED Hard-Stop: January 27, 2027</div>'
-                . '</section>'
-            )
-            . '</div>';
-
-        $sheet = '<div class="ched-print-wrap">'
-            . $toolbar
-            . '<div class="print-stage">'
-            . '<div class="ched-print-sheet binder-kit-sheet is-paper-folio is-orient-portrait is-links-hidden" id="binder-kit-sheet" data-default-paper="folio" data-default-orientation="portrait">'
-            . $coverPage
-            . $masterTocPage
-            . $sectionPages
-            . $spinesAndTabsPage
-            . '</div></div></div>';
-
-        return LayoutView::render('Physical Printing Toolkit — ' . $prog . ' (' . $part . ')', $sheet, $session);
+        return (new PrintToolkitController($this->pdo))->renderBinderToolkit($session, $query);
     }
 
     /**
-     * Computes uniform, data-driven percentage column widths summing to 100.0%.
-     *
-     * @param array<string, array{chars: int, min: float, max: float}> $specs
-     * @return array<string, float>
-     */
-    private function computeBinderColumnWidths(array $specs, string $primaryKey): array
-    {
-        $totalChars = 0;
-        foreach ($specs as $s) {
-            $totalChars += max(1, (int) $s['chars']);
-        }
-        $widths = [];
-        foreach ($specs as $k => $s) {
-            $raw = (max(1, (int) $s['chars']) / max(1, $totalChars)) * 100.0;
-            $widths[$k] = max((float) $s['min'], min((float) $s['max'], $raw));
-        }
-        for ($iter = 0; $iter < 6; $iter++) {
-            $diff = 100.0 - array_sum($widths);
-            if (abs($diff) < 0.05) {
-                break;
-            }
-            $flexKeys = [];
-            foreach ($specs as $k => $s) {
-                if (($diff > 0 && $widths[$k] < $s['max'] - 0.01) || ($diff < 0 && $widths[$k] > $s['min'] + 0.01)) {
-                    $flexKeys[] = $k;
-                }
-            }
-            if ($flexKeys === []) {
-                break;
-            }
-            $flexSum = 0.0;
-            foreach ($flexKeys as $k) {
-                $flexSum += $widths[$k];
-            }
-            foreach ($flexKeys as $k) {
-                $share = $flexSum > 0 ? ($widths[$k] / $flexSum) : (1.0 / count($flexKeys));
-                $widths[$k] = max((float) $specs[$k]['min'], min((float) $specs[$k]['max'], $widths[$k] + $diff * $share));
-            }
-        }
-        foreach ($widths as $k => $w) {
-            $widths[$k] = round($w, 1);
-        }
-        if (isset($widths[$primaryKey])) {
-            $widths[$primaryKey] = round($widths[$primaryKey] + (100.0 - array_sum($widths)), 1);
-        }
-        return $widths;
-    }
-
-    /**
-     * Builds the Document Approval / Role-Based Verification table with anti-self-review filtering:
-     * excludes the Submitter from Verified By, and falls back to Co-Chair for Approved By if Submitter is Chair.
-     */
-    private function buildApprovalSignatoryTable(int $submitterOfficerId, string $submitterFormalName, string $submitterRoleTitle): string
-    {
-        $approverStmt = $this->pdo->prepare(
-            "SELECT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
-                    o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
-             FROM officers o
-             INNER JOIN officer_roles r ON r.officer_id = o.officer_id
-             WHERE o.is_active = 1 AND r.role_code = 'CHAIRPERSON' AND o.officer_id <> ?
-             ORDER BY o.officer_id ASC LIMIT 1"
-        );
-        $approverStmt->execute([$submitterOfficerId]);
-        $approverRow = $approverStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$approverRow) {
-            $coChairStmt = $this->pdo->prepare(
-                "SELECT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
-                        o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
-                 FROM officers o
-                 INNER JOIN officer_roles r ON r.officer_id = o.officer_id
-                 WHERE o.is_active = 1 AND r.role_code = 'CO_CHAIR_DEAN' AND o.officer_id <> ?
-                 ORDER BY o.officer_id ASC LIMIT 1"
-            );
-            $coChairStmt->execute([$submitterOfficerId]);
-            $approverRow = $coChairStmt->fetch(PDO::FETCH_ASSOC) ?: [
-                'officer_id' => 0,
-                'full_name' => 'Co-Chair, RQAT Compliance Steering Committee',
-                'institutional_title' => 'Office of the Dean / Institutional QA',
-                'committee_designation' => 'Co-Chair, RQAT Compliance Steering Committee',
-                'role_code' => 'CO_CHAIR_DEAN',
-            ];
-        }
-        $approverOfficerId = (int) ($approverRow['officer_id'] ?? 0);
-        $approverFormal = \App\Domain\RosterRepository::formatFormalName($approverRow);
-        $approverRole = trim((string) ($approverRow['committee_designation'] ?? '')) !== ''
-            ? (string) $approverRow['committee_designation']
-            : ((string) ($approverRow['role_code'] ?? '') === 'CO_CHAIR_DEAN'
-                ? 'Co-Chair, RQAT Compliance Steering Committee'
-                : 'Chair, RQAT Compliance Steering Committee');
-
-        $verifiers = $this->pdo->query(
-            "SELECT DISTINCT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
-                    o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
-             FROM officers o
-             INNER JOIN officer_roles r ON r.officer_id = o.officer_id
-             WHERE o.is_active = 1 AND r.role_code IN ('CO_CHAIR_DEAN', 'SECRETARIAT')
-             ORDER BY FIELD(r.role_code, 'CO_CHAIR_DEAN', 'SECRETARIAT'), o.officer_id ASC"
-        )->fetchAll(PDO::FETCH_ASSOC);
-
-        $verifierHtml = '';
-        $seenVerifiers = [];
-        foreach ($verifiers as $v) {
-            $vid = (int) $v['officer_id'];
-            if ($vid === $submitterOfficerId || $vid === $approverOfficerId || isset($seenVerifiers[$vid])) {
-                continue;
-            }
-            $seenVerifiers[$vid] = true;
-            $vRole = trim((string) ($v['committee_designation'] ?? '')) !== ''
-                ? (string) $v['committee_designation']
-                : ((string) $v['role_code'] === 'CO_CHAIR_DEAN'
-                    ? 'Vice-Chair, RQAT Compliance Steering Committee'
-                    : 'Secretariat, RQAT Compliance Steering Committee');
-            $verifierHtml .= '<div class="binder-role-entry">'
-                . '<div class="binder-role-name">' . LayoutView::e(\App\Domain\RosterRepository::formatFormalName($v)) . '</div>'
-                . '<div class="binder-role-title">' . LayoutView::e($vRole) . '</div>'
-                . '</div>';
-        }
-        if ($verifierHtml === '') {
-            $verifierHtml = '<div class="binder-role-entry"><div class="binder-role-name">RQAT STEERING COMMITTEE</div><div class="binder-role-title">Independent QA &amp; Document Control Verification</div></div>';
-        }
-
-        return '<table class="ched-eval-table binder-approval-table"><thead><tr>'
-            . '<th class="binder-left" style="width:13%">Action</th>'
-            . '<th class="binder-left" style="width:45%">Accountable Institutional Role</th>'
-            . '<th class="binder-center" style="width:27%">Signature</th>'
-            . '<th class="binder-center" style="width:15%">Date Signed</th>'
-            . '</tr></thead><tbody>'
-            . '<tr>'
-            . '<td class="binder-left binder-vcenter"><strong>Submitted By</strong></td>'
-            . '<td class="binder-left"><div class="binder-role-name">' . LayoutView::e(strtoupper($submitterFormalName)) . '</div><div class="binder-role-title">' . LayoutView::e($submitterRoleTitle) . '</div></td>'
-            . '<td></td><td></td>'
-            . '</tr>'
-            . '<tr class="binder-row-alt">'
-            . '<td class="binder-left binder-vcenter"><strong>Verified By</strong></td>'
-            . '<td class="binder-left">' . $verifierHtml . '</td>'
-            . '<td></td><td></td>'
-            . '</tr>'
-            . '<tr>'
-            . '<td class="binder-left binder-vcenter"><strong>Approved By</strong></td>'
-            . '<td class="binder-left"><div class="binder-role-name">' . LayoutView::e(strtoupper($approverFormal)) . '</div><div class="binder-role-title">' . LayoutView::e($approverRole) . '<br>' . LayoutView::e((string) ($approverRow['institutional_title'] ?? '')) . '</div></td>'
-            . '<td></td><td></td>'
-            . '</tr>'
-            . '</tbody></table>';
-    }
-
-    /**
-     * Printable Per-Person Compliance Directive & Granular Checklist (ACTS-RQAT-FM-001).
-     *
      * @param array<string, mixed> $session
      * @param array<string, mixed> $query
      */
     public function renderPrintTracker(array $session, array $query): string
     {
-        $svc = new V4TrackerService($this->pdo);
-        $data = $svc->listForTracker((int) $session['officer_id'], $session['roles'] ?? [], $query);
+        return (new PrintToolkitController($this->pdo))->renderPrintTracker($session, $query);
+    }
 
-        $backParams = array_filter([
-            'officer_id' => $data['active_officer_filter'] !== '' ? (string) $data['active_officer_filter'] : null,
-            'program' => trim((string) ($query['program'] ?? '')) ?: null,
-            'task_type' => trim((string) ($query['task_type'] ?? '')) ?: null,
-            'status' => trim((string) ($query['status'] ?? '')) ?: null,
-            'q' => trim((string) ($query['q'] ?? '')) ?: null,
-        ], static fn ($v): bool => $v !== null);
-        $backHref = '/tracker' . ($backParams !== [] ? '?' . http_build_query($backParams) : '');
-
-        $targetOfficer = $data['target_officer'] ?? null;
-        $submitterId = $targetOfficer !== null ? (int) $targetOfficer['officer_id'] : 0;
-        $picName = $targetOfficer !== null
-            ? \App\Domain\RosterRepository::formatFormalName($targetOfficer)
-            : 'All Assigned Persons-In-Charge (PICs)';
-        $picTitle = $targetOfficer !== null ? (string) ($targetOfficer['institutional_title'] ?: 'Assigned Person-In-Charge') : 'Consolidated Institutional Compliance Roster';
-        $pchkApprovalTable = $this->buildApprovalSignatoryTable($submitterId, $picName, $picTitle);
-        $refSuffix = $targetOfficer !== null ? str_pad((string) $targetOfficer['officer_id'], 3, '0', STR_PAD_LEFT) : 'ALL';
-        $refCode = 'ACTS-2026-RQAT-CHK-' . $refSuffix;
-
-        $curProg = strtoupper(trim((string) ($query['program'] ?? '')));
-        $curStat = trim((string) ($query['status'] ?? ''));
-        $curType = strtoupper(trim((string) ($query['task_type'] ?? '')));
-        $scopeLabel = $curProg !== '' ? $curProg : 'BSCS, BSIS, BSEMC';
-        $sc = $data['status_counts'] ?? ['Not Started' => 0, 'Drafting' => 0, 'For Review' => 0, 'Finalized' => 0];
-        $total = (int) ($data['total'] ?? 0);
-        $earned = number_format((float) ($data['earned_points'] ?? 0.0), 2);
-        $pct = (float) ($data['pct'] ?? 0.0);
-
-        $officerFilterHtml = '';
-        if ($data['is_steering']) {
-            $selAll = $data['active_officer_filter'] === 'ALL' ? ' selected' : '';
-            $officerFilterHtml .= '<label class="print-filter-lbl"><span>PIC</span><select name="officer_id" aria-label="Filter Person"><option value="ALL"' . $selAll . '>All PICs</option>';
-            foreach ($data['officers'] as $o) {
-                $oid = (string) $o['officer_id'];
-                $sel = $data['active_officer_filter'] === $oid ? ' selected' : '';
-                $officerFilterHtml .= '<option value="' . $oid . '"' . $sel . '>' . LayoutView::e((string) $o['full_name']) . '</option>';
-            }
-            $officerFilterHtml .= '</select></label>';
-        } else {
-            $officerFilterHtml .= '<input type="hidden" name="officer_id" value="' . LayoutView::e((string) $data['active_officer_filter']) . '">';
+    private function handleDriveVerify(int $oid, array $roles, array $input): array
+    {
+        $deliverableId = (int) ($input['deliverable_id'] ?? 0);
+        $url = trim((string) ($input['url'] ?? ''));
+        if ($deliverableId <= 0 || $url === '' || strlen($url) > 512) {
+            throw new RuntimeException('deliverable_id and a valid Drive URL (max 512 chars) are required.', 422);
+        }
+        $parts = parse_url($url);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if (!is_array($parts) || $scheme !== 'https' || !in_array($host, ['drive.google.com', 'docs.google.com'], true) || isset($parts['user']) || isset($parts['pass'])) {
+            throw new RuntimeException('URL must be an https://drive.google.com or https://docs.google.com link without credentials.', 422);
         }
 
-        $trackerControls = $this->renderPrintLayoutControls('short', 'landscape', [
-            ['attr' => 'data-toggle-cover data-print-toggle="cover"', 'label' => 'Include Cover Directive', 'checked' => true],
-            ['attr' => 'data-toggle-desc data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
-            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
-            ['attr' => 'data-print-toggle="remarks"', 'label' => 'Show QA Remarks', 'checked' => true],
-            ['attr' => 'data-print-toggle="signoff"', 'label' => 'Show Verification &amp; Rev. History', 'checked' => true],
-        ]);
+        $tracker = new TrackerService($this->pdo);
+        $deliv = $tracker->fetchDeliverable($deliverableId);
+        (new CycleService($this->pdo))->requireWritableCycle((int) $deliv['cycle_id']);
 
-        $toolbar = '<div class="print-toolbar">'
-            . '<div class="print-toolbar-left">'
-            . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e($backHref) . '">&larr; Back to Tracker</a>'
-            . '<form method="get" action="/tracker/print" class="print-prog-switch" data-auto-submit="1">'
-            . $officerFilterHtml
-            . '<label class="print-filter-lbl"><span>Program</span><select name="program" aria-label="Filter Program"><option value="">All</option>'
-            . $this->optList(['BSCS' => 'BSCS', 'BSEMC' => 'BSEMC', 'BSIS' => 'BSIS'], $curProg)
-            . '</select></label>'
-            . '<label class="print-filter-lbl"><span>Type</span><select name="task_type" aria-label="Filter Type"><option value="">All</option>'
-            . $this->optList(['DOCUMENT' => 'Document', 'EXECUTION' => 'Admin Task'], $curType)
-            . '</select></label>'
-            . '<label class="print-filter-lbl"><span>Status</span><select name="status" aria-label="Filter Status"><option value="">All</option>'
-            . $this->optList(['Not Started' => 'Not Started', 'Drafting' => 'Drafting', 'For Review' => 'For Review', 'Finalized' => 'Finalized'], $curStat)
-            . '</select></label>'
-            . '<noscript><button type="submit" class="btn-acts btn-acts-outline btn-acts-sm">Load</button></noscript>'
-            . '</form>'
-            . '</div>'
-            . '<div class="print-toolbar-right">'
-            . $trackerControls
-            . '<span class="print-hint-pill">' . $total . ' items &bull; ' . $pct . '%</span>'
-            . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
-            . '</div></div>';
+        $isOwner = ((int) $deliv['lead_officer_id'] === $oid) || ((int) ($deliv['co_owner_officer_id'] ?? 0) === $oid);
+        if (!$isOwner && !Rbac::isSteeringCommittee($roles)) {
+            throw new RuntimeException('Only the assigned PIC or Steering Committee can verify Drive links.', 403);
+        }
 
-        $areaSummaryBullets = '';
-        $checklistRowsHtml = '';
-        $earliestDue = '';
-
-        foreach ($data['parts'] as $part) {
-            if ($part['areas'] === []) {
-                continue;
-            }
-            foreach ($part['areas'] as $area) {
-                $items = $area['items'];
-                $cnt = count($items);
-                $fin = (int) $area['finalized'];
-                $pts = 0.0;
-                foreach ($items as $it) {
-                    $pts += V4TrackerService::statusPoints((string) ($it['v4_status'] ?? 'Not Started'));
-                    $dt = trim((string) ($it['target_gate_date'] ?? ''));
-                    if ($dt !== '' && ($earliestDue === '' || $dt < $earliestDue)) {
-                        $earliestDue = $dt;
-                    }
-                }
-                $aPct = $cnt > 0 ? round(($pts / $cnt) * 100, 1) : 0.0;
-                $areaSummaryBullets .= '<li><strong>' . LayoutView::e((string) $area['section_code']) . ' &mdash; ' . LayoutView::e((string) $area['title'])
-                    . ' (' . $cnt . ($cnt === 1 ? ' item' : ' items') . '):</strong> '
-                    . $fin . '/' . $cnt . ' Finalized (' . number_format($pts, 2) . ' pts &bull; ' . $aPct . '%)</li>';
-
-                $checklistRowsHtml .= '<tr class="pchk-area-bar"><td colspan="7">'
-                    . LayoutView::e(strtoupper((string) $part['label'])) . ' &bull; ' . LayoutView::e((string) $area['section_code']) . ' &mdash; ' . LayoutView::e((string) $area['title'])
-                    . ' <span class="pchk-area-meta">(' . $fin . '/' . $cnt . ' Finalized &bull; ' . $aPct . '%)</span>'
-                    . '</td></tr>';
-
-                foreach ($items as $r) {
-                    $isExec = (string) ($r['task_type'] ?? 'DOCUMENT') === 'EXECUTION';
-                    $code = (string) ($r['doc_code'] ?: $r['item_code']);
-                    $typeLbl = $isExec ? 'Admin Task' : 'Document';
-                    $status = (string) ($r['v4_status'] ?? 'Not Started');
-                    $ptsRow = number_format(V4TrackerService::statusPoints($status), 2);
-                    $findingSummary = trim((string) ($r['finding_summary'] ?? ''));
-                    $desc = trim((string) ($r['requirement_description'] ?? ''));
-                    $progScope = trim((string) ($r['program_scope'] ?? 'BSCS / BSIS / BSEMC'));
-                    $dueDate = trim((string) ($r['target_gate_date'] ?? '2027-01-09'));
-
-                    $chkBox = static fn (bool $checked, string $label): string => '<div class="pchk-stage-item' . ($checked ? ' is-checked' : '') . '">'
-                        . '<span class="pchk-box">' . ($checked ? '&#9745;' : '&#9744;') . '</span> ' . LayoutView::e($label) . '</div>';
-
-                    $stageHtml = $chkBox($status === 'Not Started', 'Not Started (0.00)')
-                        . $chkBox($status === 'Drafting', 'Drafting (0.25)')
-                        . $chkBox($status === 'For Review', 'For Review (0.50)')
-                        . $chkBox($status === 'Finalized', 'Finalized (1.00)');
-
-                    $revUrl = trim((string) ($r['for_review_url'] ?? ''));
-                    $finUrl = trim((string) ($r['finalized_url'] ?? ''));
-                    if ($isExec) {
-                        $proofHtml = '<div class="pchk-proof-line">&#9633; Action task &mdash; no PDF</div>';
-                        if ($revUrl !== '') {
-                            $proofHtml .= '<div class="pchk-proof-line">&#9745; Working Folder: <a class="ched-drive-link" href="' . LayoutView::e($revUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($revUrl) . '</a></div>';
-                        }
-                        if ($finUrl !== '') {
-                            $proofHtml .= '<div class="pchk-proof-line">&#9745; Final PDF: <a class="ched-drive-link" href="' . LayoutView::e($finUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($finUrl) . '</a></div>';
-                        }
-                    } else {
-                        $proofHtml = '<div class="pchk-proof-line">' . ($revUrl !== '' ? '&#9745;' : '&#9744;') . ' Working Folder'
-                            . ($revUrl !== '' ? ': <a class="ched-drive-link" href="' . LayoutView::e($revUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($revUrl) . '</a>' : '')
-                            . '</div>'
-                            . '<div class="pchk-proof-line">' . ($finUrl !== '' ? '&#9745;' : '&#9744;') . ' Final PDF'
-                            . ($finUrl !== '' ? ': <a class="ched-drive-link" href="' . LayoutView::e($finUrl) . '" target="_blank" rel="noopener">' . LayoutView::e($finUrl) . '</a>' : '')
-                            . '</div>';
-                    }
-
-                    $qaRemarks = '';
-                    if (!empty($r['latest_finding']) && is_array($r['latest_finding'])) {
-                        $lf = $r['latest_finding'];
-                        $lfState = empty($lf['resolved_at']) ? 'OPEN' : 'RESOLVED';
-                        $qaRemarks = '[' . $lfState . '] ' . (string) ($lf['body'] ?? '');
-                    }
-
-                    $checklistRowsHtml .= '<tr>'
-                        . '<td class="pchk-code-col"><strong>' . LayoutView::e($code) . '</strong><div class="pchk-sub">' . LayoutView::e($typeLbl) . '</div><div class="pchk-sub">' . $ptsRow . ' pt</div></td>'
-                        . '<td><div><strong>' . LayoutView::e((string) $area['section_code']) . '</strong></div>'
-                        . ($findingSummary !== '' ? '<div class="pchk-sub mt-xs">' . LayoutView::e($findingSummary) . '</div>' : '<div class="pchk-sub muted-sm">CHED Instrument Criterion</div>')
-                        . '</td>'
-                        . '<td><strong>' . LayoutView::e((string) $r['required_artifact']) . '</strong>'
-                        . ($desc !== '' ? '<div class="pchk-sub pchk-req-desc mt-xs">' . LayoutView::e($desc) . '</div>' : '')
-                        . '</td>'
-                        . '<td><div><strong>' . LayoutView::e($progScope) . '</strong></div>'
-                        . '<div class="pchk-sub mt-xs">Lead: ' . LayoutView::e((string) ($r['lead_name'] ?? '')) . '</div>'
-                        . (!empty($r['co_owner_name']) ? '<div class="pchk-sub">Co: ' . LayoutView::e((string) $r['co_owner_name']) . '</div>' : '')
-                        . '</td>'
-                        . '<td class="pchk-date-col">' . LayoutView::e($dueDate) . '</td>'
-                        . '<td class="pchk-status-col">' . $stageHtml . '<div class="pchk-proof-wrap">' . $proofHtml . '</div></td>'
-                        . '<td class="pchk-remarks-col">' . ($qaRemarks !== '' ? '<div class="pchk-sub">' . LayoutView::e($qaRemarks) . '</div>' : '<span class="pchk-sub">&mdash;</span>') . '</td>'
-                        . '</tr>';
-                }
+        $reachable = false;
+        $httpCode = 0;
+        if (function_exists('curl_init') && empty($input['skip_network'])) {
+            $ch = curl_init($url);
+            if ($ch !== false) {
+                curl_setopt_array($ch, [
+                    CURLOPT_NOBODY => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => false,
+                    CURLOPT_TIMEOUT => 10,
+                    CURLOPT_CONNECTTIMEOUT => 5,
+                    CURLOPT_MAXFILESIZE => 10485760,
+                    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                ]);
+                curl_exec($ch);
+                $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                $reachable = $httpCode >= 200 && $httpCode < 400;
             }
         }
 
-        if ($checklistRowsHtml === '') {
-            $checklistRowsHtml = '<tr><td colspan="7" class="pchk-empty">No assigned requirements or tasks match the selected filter.</td></tr>';
-        }
-        $targetDisplay = $earliestDue !== '' ? $earliestDue : '2027-01-09';
-        $todayStr = date('F j, Y');
-        $todayIso = date('Y-m-d');
+        $syncStatus = $reachable ? 'SYNCED' : 'LOCAL_ONLY';
+        $hygieneStatus = $reachable ? 'CLEAN' : 'PENDING';
+        $this->pdo->prepare(
+            'UPDATE v3_deliverables SET sync_status = ?, hygiene_gate_status = ?, row_version = row_version + 1 WHERE deliverable_id = ?'
+        )->execute([$syncStatus, $hygieneStatus, $deliverableId]);
 
-        $html = '<div class="ched-print-wrap">'
-            . $toolbar
-            . '<div class="print-stage">'
-            . '<div class="ched-print-sheet pchk-sheet is-paper-short is-orient-landscape" id="pchk-sheet" data-default-paper="short" data-default-orientation="landscape">'
-            // Page 1: Cover Directive
-            . '<div class="pchk-cover-page">'
-            . '<div class="print-page-badge">Page 1 &mdash; Official Compliance Directive</div>'
-            . '<div class="pchk-letterhead">'
-            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="pchk-seal-img">'
-            . '<div>'
-            . '<div class="pchk-school-name">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
-            . '<div class="pchk-school-motto">&ldquo;Educating Minds, Upgrading Skills, Building Character Lives for the Glory of God.&rdquo;</div>'
-            . '<div class="pchk-office-line">OFFICE OF THE PRESIDENT &nbsp;|&nbsp; CHED-NCR RQAT COMPLIANCE STEERING COMMITTEE</div>'
-            . '</div></div>'
-            . '<div class="pchk-rule-double"></div>'
-            . '<div class="pchk-date-ref"><div><strong>Date:</strong> ' . LayoutView::e($todayStr) . '</div><div><strong>Reference No.:</strong> ' . LayoutView::e($refCode) . '</div></div>'
-            . '<div class="pchk-addressee">'
-            . '<div class="pchk-pic-name">' . LayoutView::e(strtoupper($picName)) . '</div>'
-            . '<div>' . LayoutView::e($picTitle) . '</div>'
-            . '<div>Asian Christian Technological School &amp; Colleges, Inc. (ACTS Colleges)</div>'
-            . '<div>Taguig City, Metro Manila</div>'
-            . '</div>'
-            . '<p class="pchk-subject"><strong>SUBJECT: CHED-NCR RQAT REMEDIATION COMPLIANCE DIRECTIVE &amp; GRANULAR PERSONAL CHECKLIST (AY 2027&ndash;2028 INITIAL PERMIT: ' . LayoutView::e($scopeLabel) . ')</strong></p>'
-            . '<p>Following the Commission on Higher Education &ndash; National Capital Region (CHED-NCR) Regional Quality Assessment Team (RQAT) evaluation, our applications for Initial Government Permit (AY 2027&ndash;2028) for BS Computer Science (BSCS), BS Information Systems (BSIS), and BS Entertainment and Multimedia Computing (BSEMC) require complete documentary and operational compliance on or before January 28, 2027.</p>'
-            . '<p>You are designated as the accountable Person-In-Charge (PIC) for <strong>' . $total . '</strong> granular compliance deliverable(s) summarized below and itemized in Attachment A (Controlled Form <strong>ACTS-RQAT-FM-001</strong>):</p>'
-            . '<ul class="pchk-summary-list">' . ($areaSummaryBullets !== '' ? $areaSummaryBullets : '<li>No active deliverables matched the current filter.</li>') . '</ul>'
-            . '<div class="pchk-milestones-box">'
-            . '<div class="pchk-milestones-title">SUBMISSION MILESTONES &amp; INSTRUCTIONS:</div>'
-            . '<ol>'
-            . '<li><strong>Phased Internal Gates:</strong> Submit verified Working Folder drafts and locked Read-Only Final PDFs to the designated CHED Google Drive folder (with &ldquo;Viewer&rdquo; access and zero 0-byte files) on or before <strong>' . LayoutView::e($targetDisplay) . '</strong>.</li>'
-            . '<li><strong>Document Control &amp; Metadata Hygiene:</strong> Maintained manuals, policies, plans, and curricula must follow ACTS-QA-FM-001 document control standards and be scrubbed of any external institutional or non-ACTS template references.</li>'
-            . '<li><strong>Joint PIC Coordination &amp; Progress Traceability:</strong> For joint PIC lines, coordinate directly with your co-assigned unit head(s) and update each stage (<em>Not Started &rarr; Drafting &rarr; For Review &rarr; Finalized</em>) in the portal.</li>'
-            . '</ol></div>'
-            . '<div class="pchk-cover-sigs">'
-            . '<div><div class="pchk-sig-lbl">Respectfully yours,</div><div class="pchk-sig-space"></div>'
-            . '<div class="pchk-sig-name">RQAT Compliance Steering Committee</div><div class="pchk-sub">Asian Christian Technological School &amp; Colleges, Inc.</div></div>'
-            . '<div><div class="pchk-sig-lbl">Received &amp; Acknowledged by:</div><div class="pchk-sig-space"></div>'
-            . '<div class="pchk-sig-name">' . LayoutView::e(strtoupper($picName)) . '</div><div class="pchk-sub">' . LayoutView::e($picTitle) . '</div>'
-            . '<div class="pchk-sub mt-xs">Date Received: __________________________</div></div>'
-            . '</div>'
-            . '<div class="pchk-footer-bar"><span>OFFICIAL CORRESPONDENCE (' . LayoutView::e($refCode) . ') | Template: ACTS-RQAT-FM-001</span><span>CHED MORPHE (CMO No. 40, s. 2008) &amp; CMO No. 46, s. 2012 (IQAA) Aligned</span></div>'
-            . '</div>'
-
-            // Page 2+: Attachment A
-            . '<div class="pchk-attachment-page">'
-            . '<div class="print-page-badge">Attachment A &mdash; Granular Personal Checklist (ACTS-RQAT-FM-001)</div>'
-            . '<table class="pchk-form-hdr"><tr>'
-            . '<td class="pchk-hdr-logo"><img src="/assets/acts-seal.png" alt="ACTS Seal" class="pchk-seal-sm"></td>'
-            . '<td class="pchk-hdr-center"><div class="pchk-school-name-sm">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
-            . '<div class="pchk-school-motto">&ldquo;Educating Minds, Upgrading Skills, Building Character Lives for the Glory of God.&rdquo;</div>'
-            . '<div><strong>ATTACHMENT A: GRANULAR PER-REQUIREMENT / PER-TASK CHECKLIST (' . LayoutView::e($refCode) . ')</strong></div></td>'
-            . '<td class="pchk-hdr-meta">'
-            . '<div><strong>Document Code:</strong> ACTS-RQAT-FM-001</div>'
-            . '<div><strong>Rev. No. / Status:</strong> Rev. 00 | CONTROLLED COPY</div>'
-            . '<div><strong>Effective Date:</strong> ' . LayoutView::e($todayIso) . '</div>'
-            . '</td></tr></table>'
-
-            . '<div class="pchk-sec-heading">1. Document Classification, Assignment &amp; Regulatory Mapping</div>'
-            . '<table class="pchk-meta-grid"><thead><tr>'
-            . '<th>Assigned PIC &amp; Office</th><th>Scope &amp; Track</th><th>Retention (ACTS-QA-LST-003)</th><th>Granular Items, Progress &amp; Deadlines</th>'
-            . '</tr></thead><tbody><tr>'
-            . '<td><strong>' . LayoutView::e($picName) . '</strong><div class="pchk-sub">' . LayoutView::e($picTitle) . '</div></td>'
-            . '<td>Retained Record (Executed Checklist)<div class="pchk-sub">Programs: ' . LayoutView::e($scopeLabel) . '</div></td>'
-            . '<td>Permanent (GP/GR Compliance File)<div class="pchk-sub">Access: DCO / Steering Committee</div></td>'
-            . '<td><strong>Total Items: ' . $total . '</strong> &bull; <strong>Progress: ' . $pct . '% (' . $earned . '/' . $total . ' pts)</strong>'
-            . '<div class="pchk-sub">Not Started: ' . (int) ($sc['Not Started'] ?? 0) . ' &bull; Drafting: ' . (int) ($sc['Drafting'] ?? 0) . ' &bull; For Review: ' . (int) ($sc['For Review'] ?? 0) . ' &bull; Finalized: ' . (int) ($sc['Finalized'] ?? 0) . '</div>'
-            . '<div class="pchk-sub">Target Gate: ' . LayoutView::e($targetDisplay) . ' &bull; CHED Hard Stop: 2027-01-28</div></td>'
-            . '</tr></tbody></table>'
-
-            . '<div class="pchk-sec-heading">2. Granular Per-Requirement, Per-Task Remediation Checklist (' . LayoutView::e($refCode) . ')</div>'
-            . '<table class="ched-eval-table pchk-table"><thead><tr>'
-            . '<th>Code &amp; Type</th><th>Criterion &amp; RQAT Finding Ref.</th><th>Specific Document / Artifact Required</th><th>Program / PIC &amp; Co-Owner</th><th>Target Date</th><th>Status &amp; Progress Traceability</th><th class="pchk-remarks-col">QA Remarks</th>'
-            . '</tr></thead><tbody>' . $checklistRowsHtml . '</tbody></table>'
-
-            . '<div class="pchk-signoff-section">'
-            . '<div class="pchk-sec-heading">3. Role-Based Verification &amp; Authorization</div>'
-            . $pchkApprovalTable
-
-            . '<div class="pchk-sec-heading">4. Revision History</div>'
-            . '<table class="ched-eval-table pchk-rev-table"><thead><tr>'
-            . '<th>Rev. No.</th><th>Effective Date</th><th>Section</th><th>Summary of Change</th><th>Reason / Audit Ref.</th><th>Approved By</th>'
-            . '</tr></thead><tbody><tr>'
-            . '<td>Rev. 00</td><td>' . LayoutView::e($todayIso) . '</td><td>All</td><td>Generated Per-Person RQAT Compliance Checklist (' . LayoutView::e($refCode) . ').</td><td>CHED-NCR RQAT Ref. 2026-11-16684</td><td>RQAT Compliance Steering Committee</td>'
-            . '</tr></tbody></table>'
-            . '</div>'
-            . '<div class="pchk-footer-bar"><span>CONTROLLED FORM (ACTS-RQAT-FM-001, Rev. 00) | Retention: Permanent (GP/GR Compliance File)</span><span>CHED MORPHE (CMO No. 40, s. 2008) &amp; CMO No. 46, s. 2012 (IQAA) Aligned</span></div>'
-            . '</div>'
-            . '</div></div></div>';
-
-        return LayoutView::render('Print / Preview Personal Checklist — ' . $picName, $html, $session);
+        return [
+            'status' => 200,
+            'json' => [
+                'ok' => true,
+                'deliverable_id' => $deliverableId,
+                'reachable' => $reachable,
+                'http_status' => $httpCode,
+                'sync_status' => $syncStatus,
+                'hygiene_gate_status' => $hygieneStatus,
+            ],
+        ];
     }
 
     /**
-     * Shared Paper Size (Short/Folio), Orientation (Portrait/Landscape), and Detail Visibility controls.
-     *
-     * @param array<int, array{attr: string, label: string, checked: bool}> $toggles
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     * @return array{status: int, json: array<string, mixed>}
      */
-    private function renderPrintLayoutControls(string $defaultPaper, string $defaultOrientation, array $toggles): string
+    public function handleGetApi(string $path, array $session, array $query): array
     {
-        $paperOpts = $this->optList([
-            'short' => 'Short (8.5" x 11")',
-            'folio' => 'Folio (8.5" x 13")',
-        ], $defaultPaper);
-        $orientOpts = $this->optList([
-            'landscape' => 'Landscape',
-            'portrait' => 'Portrait',
-        ], $defaultOrientation);
+        try {
+            $oid = (int) $session['officer_id'];
+            $roles = $session['roles'] ?? [];
+            $cycleSvc = new CycleService($this->pdo);
+            $qCycleId = isset($query['cycle_id']) && (int) $query['cycle_id'] > 0 ? (int) $query['cycle_id'] : null;
+            $activeCycle = $cycleSvc->resolveActiveCycle($session, $qCycleId);
 
-        $toggleItems = '';
-        foreach ($toggles as $t) {
-            $chk = !empty($t['checked']) ? ' checked' : '';
-            $toggleItems .= '<label class="print-cover-toggle"><input type="checkbox"' . $chk . ' ' . $t['attr'] . '> ' . $t['label'] . '</label>';
+            if ($path === '/api/cycles') {
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'cycles' => $cycleSvc->listCycles($query),
+                    'active_cycle_id' => (int) $activeCycle['cycle_id'],
+                ]];
+            }
+            if ($path === '/api/cycles/preview') {
+                if (!Rbac::canManageCycles($roles)) {
+                    throw new RuntimeException('Only Super Admin, MIS Admin, or Secretariat may preview carry-forward.', 403);
+                }
+                $srcId = (int) ($query['source_cycle_id'] ?? 0);
+                $scopeRaw = strtoupper(trim((string) ($query['program_scope_csv'] ?? 'BSCS')));
+                $progs = array_values(array_filter(array_map('trim', explode(',', $scopeRaw)), static fn (string $s): bool => $s !== ''));
+                $incPart1 = filter_var($query['inherit_part1'] ?? '1', FILTER_VALIDATE_BOOLEAN);
+                return ['status' => 200, 'json' => ['ok' => true, 'preview' => $cycleSvc->previewCarryForward($srcId, $progs, !$incPart1)]];
+            }
+            if ($path === '/api/dashboard') {
+                $dash = (new DashboardService($this->pdo))->getDashboardData($oid, $roles, $activeCycle);
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'cycle' => $activeCycle,
+                    'mode' => (string) ($query['mode'] ?? 'execution'),
+                    'dashboard' => $dash,
+                ]];
+            }
+            if ($path === '/api/tracker') {
+                $data = (new TrackerService($this->pdo))->listForTracker($oid, $roles, $query, $activeCycle);
+                $flat = is_array($data['flat'] ?? null) ? array_values($data['flat']) : [];
+                $limit = max(1, min(200, (int) ($query['limit'] ?? 50)));
+                $offset = max(0, (int) ($query['offset'] ?? 0));
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'items' => array_slice($flat, $offset, $limit),
+                    'total' => count($flat),
+                    'limit' => $limit,
+                    'offset' => $offset,
+                    'cycle' => $activeCycle,
+                ]];
+            }
+            if ($path === '/api/evaluation') {
+                $eval = new EvaluationService($this->pdo);
+                $prog = strtoupper(trim((string) ($query['program_code'] ?? ($activeCycle['program_code'] ?: 'BSCS'))));
+                $showArch = !empty($query['show_archived']);
+                $tree = $eval->getProgramEvaluationTree($prog, $showArch, $activeCycle);
+                if (!empty($query['part_type'])) {
+                    $pt = strtoupper(trim((string) $query['part_type']));
+                    $tree = array_values(array_filter($tree, static fn(array $s): bool => ($s['part_type'] ?? '') === $pt));
+                }
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'cycle' => $activeCycle,
+                    'program_code' => $prog,
+                    'sections' => $tree,
+                    'deliverables_by_section' => $eval->getProgramDeliverablesBySection($prog, $showArch, $activeCycle),
+                ]];
+            }
+            if (preg_match('#^/api/deliverables/(\d+)$#', $path, $m)) {
+                $did = (int) $m[1];
+                $deliv = (new TrackerService($this->pdo))->fetchDeliverable($did);
+                $mStmt = $this->pdo->prepare('SELECT program_code, section_id FROM v4_deliverable_criteria_map WHERE deliverable_id = ? ORDER BY program_code, section_id');
+                $mStmt->execute([$did]);
+                $cStmt = $this->pdo->prepare(
+                    'SELECT c.comment_id, c.deliverable_id, c.officer_id, o.full_name, c.tag, c.body, c.resolved_at, c.resolution_note, c.archived_at, c.created_at
+                     FROM v4_deliverable_comments c LEFT JOIN officers o ON o.officer_id = c.officer_id
+                     WHERE c.deliverable_id = ? ORDER BY c.created_at DESC, c.comment_id DESC'
+                );
+                $cStmt->execute([$did]);
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'deliverable' => $deliv,
+                    'mappings' => $mStmt->fetchAll(PDO::FETCH_ASSOC),
+                    'comments' => $cStmt->fetchAll(PDO::FETCH_ASSOC),
+                ]];
+            }
+            if ($path === '/api/comments') {
+                $did = (int) ($query['deliverable_id'] ?? 0);
+                if ($did <= 0) {
+                    throw new RuntimeException('deliverable_id is required.', 422);
+                }
+                (new TrackerService($this->pdo))->fetchDeliverable($did);
+                $cStmt = $this->pdo->prepare(
+                    'SELECT c.comment_id, c.deliverable_id, c.officer_id, o.full_name, c.tag, c.body, c.resolved_at, c.resolution_note, c.archived_at, c.created_at
+                     FROM v4_deliverable_comments c LEFT JOIN officers o ON o.officer_id = c.officer_id
+                     WHERE c.deliverable_id = ? ORDER BY c.created_at DESC, c.comment_id DESC'
+                );
+                $cStmt->execute([$did]);
+                return ['status' => 200, 'json' => ['ok' => true, 'comments' => $cStmt->fetchAll(PDO::FETCH_ASSOC)]];
+            }
+            if ($path === '/api/roster') {
+                if (!Rbac::isSuperAdmin($roles)) {
+                    throw new RuntimeException('Only Super Admin or MIS Admin may view roster API.', 403);
+                }
+                $officers = (new \App\Domain\RosterRepository($this->pdo))->listOfficersWithRoles();
+                $limit = max(1, min(200, (int) ($query['limit'] ?? 50)));
+                $offset = max(0, (int) ($query['offset'] ?? 0));
+                $modeStmt = $this->pdo->query("SELECT setting_value FROM v4_system_settings WHERE setting_key = 'totp_enforcement_mode' LIMIT 1");
+                $totpMode = $modeStmt !== false ? (string) ($modeStmt->fetchColumn() ?: 'super_admin_only') : 'super_admin_only';
+                return ['status' => 200, 'json' => [
+                    'ok' => true,
+                    'officers' => array_slice($officers, $offset, $limit),
+                    'total' => count($officers),
+                    'totp_enforcement_mode' => $totpMode,
+                ]];
+            }
+            return ['status' => 404, 'json' => ['ok' => false, 'error' => ['code' => 'NOT_FOUND', 'message' => 'API endpoint not found.']]];
+        } catch (RuntimeException $e) {
+            $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422, 423], true) ? (int) $e->getCode() : 422;
+            return ['status' => $code, 'json' => ['ok' => false, 'error' => ['code' => 'HTTP_' . $code, 'message' => $e->getMessage()]]];
+        } catch (\Throwable) {
+            return ['status' => 500, 'json' => ['ok' => false, 'error' => ['code' => 'INTERNAL_ERROR', 'message' => 'Unexpected server error.']]];
         }
-
-        $isFolio = $defaultPaper === 'folio';
-        $isPort = $defaultOrientation === 'portrait';
-        $pageSize = $isPort ? ($isFolio ? '8.5in 13in' : '8.5in 11in') : ($isFolio ? '13in 8.5in' : '11in 8.5in');
-
-        return '<style id="dynamic-print-page-style">@page { size: ' . $pageSize . '; margin: 10mm; }</style>'
-            . '<label class="print-filter-lbl"><span>Paper</span><select data-print-paper aria-label="Paper Size">' . $paperOpts . '</select></label>'
-            . '<label class="print-filter-lbl"><span>Orientation</span><select data-print-orientation aria-label="Orientation">' . $orientOpts . '</select></label>'
-            . '<details class="print-customize-menu">'
-            . '<summary class="btn-acts btn-acts-outline btn-acts-sm">Customize Details</summary>'
-            . '<div class="print-customize-popover">' . $toggleItems . '</div>'
-            . '</details>';
     }
 
     /**
@@ -2044,17 +1583,24 @@ final class V4PortalController
             $oid = (int) $session['officer_id'];
         $this->viewerOfficerId = $oid;
             $roles = $session['roles'] ?? [];
-            $tracker = new V4TrackerService($this->pdo);
-            $eval = new V4EvaluationService($this->pdo);
+            $tracker = new TrackerService($this->pdo);
+            $eval = new EvaluationService($this->pdo);
+            $activeCycle = (new CycleService($this->pdo))->resolveActiveCycle($session);
 
             return match ($path) {
+                '/api/cycles/select' => $this->handleCycleSelect($session, $input),
+                '/api/cycles/create' => $this->handleCycleCreate($oid, $roles, $input),
+                '/api/cycles/update' => $this->handleCycleUpdate($oid, $roles, $input),
+                '/api/cycles/status' => $this->handleCycleStatus($oid, $roles, $input),
+                '/api/cycles/default' => $this->handleCycleDefault($oid, $roles, $input),
+                '/api/cycles/transfer-part1' => $this->handleCycleTransferPart1($oid, $roles, $input),
                 '/api/tracker/update' => ['status' => 200, 'json' => ['ok' => true] + $tracker->updateDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)],
                 '/api/tracker/transition' => ['status' => 200, 'json' => ['ok' => true] + $tracker->transitionDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)],
-                '/api/tracker/create' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->createDeliverable($oid, $roles, $input)]],
+                '/api/tracker/create' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->createDeliverable($oid, $roles, $input, $activeCycle)]],
                 '/api/tracker/archive' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->archiveDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
                 '/api/tracker/restore' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->restoreDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
                 '/api/tracker/edit-structure' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->editDeliverableStructure((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
-                '/api/tracker/binder-check' => ['status' => 200, 'json' => ['ok' => true] + $tracker->setBinderCheck((int) ($input['deliverable_id'] ?? 0), (string) ($input['program_code'] ?? ''), !empty($input['in_binder']), $oid)],
+                '/api/tracker/binder-check' => ['status' => 200, 'json' => ['ok' => true] + $tracker->setBinderCheck((int) ($input['deliverable_id'] ?? 0), (string) ($input['program_code'] ?? ''), !empty($input['in_binder']), $oid, (int) $activeCycle['cycle_id'])],
                 '/api/tracker/comment' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->addComment((int) ($input['deliverable_id'] ?? 0), $oid, (string) ($input['tag'] ?? 'Progress Note'), (string) ($input['body'] ?? ''), $roles)]],
                 '/api/tracker/comment/resolve' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->resolveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'resolve'), (string) ($input['resolution_note'] ?? ''))]],
                 '/api/tracker/comment/archive' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->archiveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'archive'))]],
@@ -2071,16 +1617,116 @@ final class V4PortalController
                 '/api/tracker/resolve-reassignment' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->resolveReassignment((int) ($input['deliverable_id'] ?? 0), $oid, $roles, (string) ($input['decision'] ?? 'decline'))]],
                 '/api/evaluation/map' => ['status' => 200, 'json' => ['ok' => true, 'tree' => $eval->linkDeliverable((int) ($input['deliverable_id'] ?? 0), (string) ($input['program_code'] ?? ''), (int) ($input['section_id'] ?? 0), (string) ($input['action'] ?? 'link'), $roles)]],
                 '/api/evaluation/criterion' => ['status' => 200, 'json' => ['ok' => true, 'criterion' => $eval->updateStandaloneCriterion((string) ($input['program_code'] ?? ''), (int) ($input['section_id'] ?? 0), $oid, $roles, $input)]],
-                '/api/evaluation/section/update' => ['status' => 200, 'json' => ['ok' => true, 'section' => $eval->updateSection((int) ($input['section_id'] ?? 0), $roles, $input)]],
+                '/api/evaluation/section/update' => ['status' => 200, 'json' => ['ok' => true, 'section' => $eval->updateSection((int) ($input['section_id'] ?? 0), $roles, $input, $oid)]],
+                '/api/drive/verify' => $this->handleDriveVerify($oid, $roles, $input),
                 '/api/presence/ping' => $this->handlePresencePing($session, (string) ($input['current_path'] ?? '/')),
-                default => ['status' => 404, 'json' => ['ok' => false, 'error' => 'API endpoint not found.']],
+                default => ['status' => 404, 'json' => ['ok' => false, 'error' => ['code' => 'NOT_FOUND', 'message' => 'API endpoint not found.']]],
             };
         } catch (RuntimeException $e) {
-            $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422], true) ? (int) $e->getCode() : 422;
-            return ['status' => $code, 'json' => ['ok' => false, 'error' => $e->getMessage()]];
+            $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422, 423], true) ? (int) $e->getCode() : 422;
+            $errCode = $code === 423 ? 'CYCLE_LOCKED' : ($code === 409 ? 'VERSION_CONFLICT' : 'HTTP_' . $code);
+            return ['status' => $code, 'json' => ['ok' => false, 'error' => ['code' => $errCode, 'message' => $e->getMessage()]]];
         } catch (\Throwable $e) {
-            return ['status' => 500, 'json' => ['ok' => false, 'error' => 'Unexpected server error.']];
+            return ['status' => 500, 'json' => ['ok' => false, 'error' => ['code' => 'INTERNAL_ERROR', 'message' => 'Unexpected server error.']]];
         }
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleSelect(array $session, array $input): array
+    {
+        $cycleId = (int) ($input['cycle_id'] ?? 0);
+        $cycleSvc = new CycleService($this->pdo);
+        $cycle = $cycleSvc->getCycle($cycleId);
+        if ($cycle === null) {
+            return ['status' => 404, 'json' => ['ok' => false, 'error' => ['code' => 'NOT_FOUND', 'message' => 'Compliance cycle not found.']]];
+        }
+        $sessionId = (int) ($session['session_id'] ?? 0);
+        if ($sessionId > 0) {
+            (new SessionManager($this->pdo))->setActiveCycle($sessionId, $cycleId);
+        }
+        return ['status' => 200, 'json' => ['ok' => true, 'cycle' => $cycle]];
+    }
+
+    /**
+     * @param list<string> $roles
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleCreate(int $oid, array $roles, array $input): array
+    {
+        if (!Rbac::canManageCycles($roles)) {
+            return ['status' => 403, 'json' => ['ok' => false, 'error' => ['code' => 'HTTP_403', 'message' => 'Only Super Admin or Secretariat can create compliance cycles.']]];
+        }
+        $res = (new CycleService($this->pdo))->createCycle($input, $oid);
+        return ['status' => 201, 'json' => ['ok' => true] + $res];
+    }
+
+    /**
+     * @param list<string> $roles
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleUpdate(int $oid, array $roles, array $input): array
+    {
+        if (!Rbac::canManageCycles($roles)) {
+            return ['status' => 403, 'json' => ['ok' => false, 'error' => ['code' => 'HTTP_403', 'message' => 'Only Super Admin or Secretariat can update compliance cycles.']]];
+        }
+        $updated = (new CycleService($this->pdo))->updateCycleMetadata((int) ($input['cycle_id'] ?? 0), $input, $oid);
+        return ['status' => 200, 'json' => ['ok' => true, 'cycle' => $updated]];
+    }
+
+    /**
+     * @param list<string> $roles
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleStatus(int $oid, array $roles, array $input): array
+    {
+        if (!Rbac::canManageCycles($roles)) {
+            return ['status' => 403, 'json' => ['ok' => false, 'error' => 'Only Super Admin or Secretariat can change cycle status.']];
+        }
+        $cycle = (new CycleService($this->pdo))->updateCycleStatus(
+            (int) ($input['cycle_id'] ?? 0),
+            (string) ($input['cycle_status'] ?? ''),
+            $oid
+        );
+        return ['status' => 200, 'json' => ['ok' => true, 'cycle' => $cycle]];
+    }
+
+    /**
+     * @param list<string> $roles
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleDefault(int $oid, array $roles, array $input): array
+    {
+        if (!Rbac::canManageCycles($roles)) {
+            return ['status' => 403, 'json' => ['ok' => false, 'error' => 'Only Super Admin or Secretariat can set default cycle.']];
+        }
+        $cycle = (new CycleService($this->pdo))->setDefaultCycle((int) ($input['cycle_id'] ?? 0), $oid);
+        return ['status' => 200, 'json' => ['ok' => true, 'cycle' => $cycle]];
+    }
+
+    /**
+     * @param list<string> $roles
+     * @param array<string, mixed> $input
+     * @return array{status: int, json: array<string, mixed>}
+     */
+    private function handleCycleTransferPart1(int $oid, array $roles, array $input): array
+    {
+        if (!Rbac::canManageCycles($roles)) {
+            return ['status' => 403, 'json' => ['ok' => false, 'error' => 'Only Super Admin or Secretariat can transfer Part I host ownership.']];
+        }
+        $res = (new CycleService($this->pdo))->transferPart1Host(
+            (int) ($input['from_cycle_id'] ?? 0),
+            (int) ($input['to_cycle_id'] ?? 0),
+            $oid
+        );
+        return ['status' => 200, 'json' => ['ok' => true] + $res];
     }
 
     /**
@@ -2089,7 +1735,7 @@ final class V4PortalController
      */
     private function handlePresencePing(array $session, string $currentPath): array
     {
-        $pres = new V4PresenceService($this->pdo);
+        $pres = new PresenceService($this->pdo);
         $pres->ping((int) $session['session_id'], (int) $session['officer_id'], $currentPath);
         return ['status' => 200, 'json' => ['ok' => true, 'viewers' => $pres->listActiveViewers($currentPath)]];
     }
@@ -2190,7 +1836,8 @@ final class V4PortalController
         } else {
             $revLink = !empty($r['for_review_url']) ? '<a class="url-chip" href="' . LayoutView::e((string) $r['for_review_url']) . '" target="_blank" rel="noopener">Working Folder</a>' : '<span class="badge-acts badge-neutral">No Working Folder</span>';
             $finLink = !empty($r['finalized_url']) ? '<a class="url-chip is-pdf" href="' . LayoutView::e((string) $r['finalized_url']) . '" target="_blank" rel="noopener">Final PDF</a>' : '<span class="badge-acts badge-neutral">Final PDF pending</span>';
-            $linksHtml = '<div class="col-stack-xs">' . $revLink . $finLink . '</div>';
+            $priorLink = !empty($r['prior_pdf_url']) ? '<a class="url-chip is-prior-ref" href="' . LayoutView::e((string) $r['prior_pdf_url']) . '" target="_blank" rel="noopener noreferrer">Prior Cycle Ref PDF (Read-Only)</a>' : '';
+            $linksHtml = '<div class="col-stack-xs">' . $revLink . $finLink . $priorLink . '</div>';
         }
         if ($binderProgram !== '') {
             $inBinder = !empty($r['in_binder']);
@@ -2249,26 +1896,47 @@ final class V4PortalController
 
         $leadId = (int) ($r['lead_officer_id'] ?? 0);
         $canFinalize = $isSteering && $this->viewerOfficerId > 0 && $this->viewerOfficerId !== $leadId;
-        $transitionBtns = '';
+        $primaryAction = '';
+        $overflowItems = '';
         if ($status === 'Not Started') {
-            $transitionBtns = '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Drafting" data-mode="transition">Start Drafting &rarr;</button>';
+            $primaryAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Drafting" data-mode="transition">Start Drafting &rarr;</button>';
         } elseif ($status === 'Drafting') {
-            $transitionBtns = '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="transition">Submit for Review &rarr;</button>'
-                . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Not Started" data-mode="transition">&larr; Reset</button>';
+            $primaryAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="transition">Submit for Review &rarr;</button>';
+            $overflowItems .= '<button type="button" class="popover-item-btn" data-transition-row="' . $payloadAttr . '" data-target-status="Not Started" data-mode="transition">&larr; Reset to Not Started</button>';
         } elseif ($status === 'For Review') {
             if ($canFinalize) {
-                $transitionBtns .= '<button type="button" class="btn-acts btn-acts-success btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Finalized" data-mode="transition">Approve &amp; Finalize &#10003;</button>';
+                $primaryAction = '<button type="button" class="btn-acts btn-acts-success btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Finalized" data-mode="transition">Approve &amp; Finalize &#10003;</button>';
             }
-            $backLabel = $isSteering && $this->viewerOfficerId !== $leadId ? '&larr; Return' : '&larr; Withdraw';
-            $transitionBtns .= '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="Drafting" data-mode="transition">' . $backLabel . '</button>';
+            $backLabel = $isSteering && $this->viewerOfficerId !== $leadId ? '&larr; Return to Drafting' : '&larr; Withdraw to Drafting';
+            $returnBtn = '<button type="button" class="' . ($primaryAction === '' ? 'btn-acts btn-acts-outline btn-acts-sm' : 'popover-item-btn') . '" data-transition-row="' . $payloadAttr . '" data-target-status="Drafting" data-mode="transition">' . $backLabel . '</button>';
+            if ($primaryAction === '') {
+                $primaryAction = $returnBtn;
+            } else {
+                $overflowItems .= $returnBtn;
+            }
             if (!$canFinalize) {
-                $transitionBtns .= '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="links">Edit Links</button>';
+                $overflowItems .= '<button type="button" class="popover-item-btn" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="links">Edit Links</button>';
             }
         } elseif ($status === 'Finalized' && $isSteering) {
-            $transitionBtns = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="transition">&larr; Reopen</button>';
+            $primaryAction = '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-transition-row="' . $payloadAttr . '" data-target-status="For Review" data-mode="transition">&larr; Reopen</button>';
         }
 
-        $pts = number_format(V4TrackerService::statusPoints($status), 2);
+        $overflowItems .= '<button type="button" class="popover-item-btn" data-reassign-row="' . $payloadAttr . '">Request Reassign</button>';
+        if ($allowCuration && $isSteering) {
+            if ($isArchived) {
+                $overflowItems .= '<button type="button" class="popover-item-btn" data-restore-row="' . $payloadAttr . '">Restore Requirement</button>';
+            } else {
+                $overflowItems .= '<button type="button" class="popover-item-btn" data-edit-structure="' . $payloadAttr . '">Edit / Remap</button>'
+                    . '<button type="button" class="popover-item-btn is-danger" data-archive-row="' . $payloadAttr . '">Archive Requirement</button>';
+            }
+        }
+        $popId = 'deliv-more-' . $did . '-' . ($contextSectionId > 0 ? $contextSectionId : 't');
+        $overflowMenu = '<div class="popover-anchor">'
+            . '<button type="button" class="row-more-btn" data-popover-btn="' . $popId . '" aria-expanded="false" aria-haspopup="true" aria-label="More actions for ' . $codeVal . '">&hellip;</button>'
+            . '<div id="' . $popId . '" class="popover-menu is-narrow" hidden>' . $overflowItems . '</div>'
+            . '</div>';
+
+        $pts = number_format(TrackerService::statusPoints($status), 2);
         $stageOrder = ['Not Started' => 0, 'Drafting' => 1, 'For Review' => 2, 'Finalized' => 3];
         $curStageIdx = $stageOrder[$status] ?? 0;
         $stageLabels = ['NS' => 'Not Started (0.00)', 'D' => 'Drafting (0.25)', 'R' => 'For Review (0.50)', 'F' => 'Finalized (1.00)'];
@@ -2309,9 +1977,8 @@ final class V4PortalController
             . '<td>' . LayoutView::personChip((string) $r['lead_name']) . $coOwnerHtml . $reqBadge . '</td>'
             . '<td>' . $linksHtml . '</td>'
             . '<td><div class="row-actions-wrap">'
-            . $transitionBtns
-            . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-reassign-row="' . $payloadAttr . '">Request Reassign</button>'
-            . $curationBtns
+            . $primaryAction
+            . $overflowMenu
             . $extraActionsHtml
             . '</div></td></tr>';
     }
@@ -2383,7 +2050,7 @@ final class V4PortalController
                 $sId = (int) $sr['section_id'];
                 $sCode = (string) $sr['section_code'];
                 $pType = (string) $sr['part_type'];
-                $areaLbl = V4EvaluationService::officialAreaLabel($sCode);
+                $areaLbl = EvaluationService::officialAreaLabel($sCode);
                 $optText = LayoutView::e($areaLbl . ' (' . $sCode . ') — ' . (string) $sr['title']);
                 $selAttr = ($defaultSecId > 0 && $defaultSecId === $sId) ? ' selected' : '';
                 $secGroups[$pType] = ($secGroups[$pType] ?? '') . '<option value="' . $sId . '"' . $selAttr . '>' . $optText . '</option>';

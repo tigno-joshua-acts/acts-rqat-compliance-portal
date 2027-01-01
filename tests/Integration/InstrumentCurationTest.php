@@ -2,19 +2,28 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4DashboardService;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4MigrationService;
-use App\Domain\V4TrackerService;
+use App\Domain\DashboardService;
+use App\Domain\EvaluationService;
+use App\Domain\MigrationService;
+use App\Domain\TrackerService;
 
 return [
-    'V4InstrumentCurationTest::testArchiveRestoreRbacAndDenominatorExclusion' => static function (): void {
+    'InstrumentCurationTest::testArchiveRestoreRbacAndDenominatorExclusion' => static function (): void {
+        require_once dirname(__DIR__, 2) . '/scripts/migrate.php';
+        require_once dirname(__DIR__, 2) . '/scripts/seed.php';
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        \App\Config\Migrator::migrate($pdo, dirname(__DIR__, 2) . '/sql/migrations');
+        \App\Domain\Seeder::seed(
+            $pdo,
+            dirname(__DIR__, 2) . '/scripts/fixtures/acts_profile.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/psg_catalog.json',
+            'tigno.joshua.acts@gmail.com'
+        );
+        (new MigrationService($pdo))->backfill();
 
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
-        $dash = new V4DashboardService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
+        $dash = new DashboardService($pdo);
 
         $officers = $tracker->listActiveOfficers();
         $chairId = (int) $officers[0]['officer_id'];
@@ -74,10 +83,10 @@ return [
         TestAssert::assertSame($beforeTot, (int) $restoredDash['overall_total'], 'Restored deliverable must return to dashboard denominator');
     },
 
-    'V4InstrumentCurationTest::testEditStructureRemapAndUpdateSection' => static function (): void {
+    'InstrumentCurationTest::testEditStructureRemapAndUpdateSection' => static function (): void {
         $pdo = Database::pdo('test');
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
         $officers = $tracker->listActiveOfficers();
         $chairId = (int) $officers[0]['officer_id'];
         $secFac = (int) $pdo->query("SELECT section_id FROM instrument_sections WHERE section_code = 'FACULTY' LIMIT 1")->fetchColumn();
@@ -94,7 +103,7 @@ return [
         TestAssert::assertContains('FACULTY', (string) ($created['eval_area'] ?? ''), 'eval_area must derive from selected section_id');
         TestAssert::assertSame('Original exhibit and compliance criteria', (string) ($created['requirement_description'] ?? ''), 'createDeliverable must persist requirement_description');
 
-        $ctrl = new \App\Http\V4PortalController($pdo);
+        $ctrl = new \App\Http\PortalController($pdo);
         $trkHtml = $ctrl->showTracker([
             'officer_id' => $chairId,
             'full_name' => 'Chair Tester',
@@ -172,10 +181,10 @@ return [
         ]);
     },
 
-    'V4InstrumentCurationTest::testDeduplicatesRepeatedAreaFindingsAndComments' => static function (): void {
+    'InstrumentCurationTest::testDeduplicatesRepeatedAreaFindingsAndComments' => static function (): void {
         $pdo = Database::pdo('test');
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
         $officers = $tracker->listActiveOfficers();
         $chairId = (int) $officers[0]['officer_id'];
         $secLoad = (int) $pdo->query("SELECT section_id FROM instrument_sections WHERE section_code = 'LOAD' LIMIT 1")->fetchColumn();
@@ -206,10 +215,10 @@ return [
         TestAssert::assertSame(0, count($matchingComments), 'Findings must not duplicate into Area comments stream');
     },
 
-    'V4InstrumentCurationTest::testWeightedPointSystemProgress' => static function (): void {
+    'InstrumentCurationTest::testWeightedPointSystemProgress' => static function (): void {
         $pdo = Database::pdo('test');
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
         $officers = $tracker->listActiveOfficers();
         $chairId = (int) $officers[0]['officer_id'];
 

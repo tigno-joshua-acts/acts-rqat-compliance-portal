@@ -2,20 +2,20 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4DashboardService;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4MigrationService;
-use App\Domain\V4TrackerService;
-use App\Http\V4PortalController;
+use App\Domain\DashboardService;
+use App\Domain\EvaluationService;
+use App\Domain\MigrationService;
+use App\Domain\TrackerService;
+use App\Http\PortalController;
 
 return [
-    'V4FindingsAndCommentsTest::testSeparationRbacAndResolveReopenLifecycle' => static function (): void {
+    'FindingsAndCommentsTest::testSeparationRbacAndResolveReopenLifecycle' => static function (): void {
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
-        $dash = new V4DashboardService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
+        $dash = new DashboardService($pdo);
 
         $officers = $tracker->listActiveOfficers();
         $chairId = (int) $officers[0]['officer_id'];
@@ -80,19 +80,19 @@ return [
         TestAssert::assertTrue(array_key_exists('resolved_at', $dashData['insights_feed'][0]), 'insights_feed items must expose resolved_at');
     },
 
-    'V4FindingsAndCommentsTest::testStandardizesChedRqatRemarksAsReviewInsight' => static function (): void {
+    'FindingsAndCommentsTest::testStandardizesChedRqatRemarksAsReviewInsight' => static function (): void {
         $pdo = Database::pdo('test');
         \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
         $chairId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name = 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
         $did = (int) $pdo->query('SELECT deliverable_id FROM v3_deliverables WHERE archived_at IS NULL LIMIT 1')->fetchColumn();
 
-        $tracker = new V4TrackerService($pdo);
+        $tracker = new TrackerService($pdo);
         $chedRemark = $tracker->addComment($did, $chairId, 'Blocker / Issue', '[CHED-NCR BSCS Eval Tool • Row 10] Observation: Missing proof.', ['CHAIRPERSON']);
         $manualBlocker = $tracker->addComment($did, $chairId, 'Blocker / Issue', 'Manual blocking issue from QA.', ['CHAIRPERSON']);
 
-        $res = (new V4MigrationService($pdo))->backfill();
+        $res = (new MigrationService($pdo))->backfill();
         TestAssert::assertTrue(($res['rqat_remarks_standardized'] ?? 0) >= 1, 'Backfill must standardize CHED RQAT remarks to Review Insight');
 
         $tagStmt = $pdo->prepare('SELECT tag FROM v4_deliverable_comments WHERE comment_id = ?');
@@ -103,10 +103,10 @@ return [
         TestAssert::assertSame('Blocker / Issue', (string) $tagStmt->fetchColumn(), 'Manual Blocker / Issue must remain Blocker / Issue');
     },
 
-    'V4FindingsAndCommentsTest::testArchiveRestoreAndDeleteFindings' => static function (): void {
+    'FindingsAndCommentsTest::testArchiveRestoreAndDeleteFindings' => static function (): void {
         $pdo = Database::pdo('test');
         \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
         $chairId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name = 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
         $picId = (int) $pdo->query("SELECT officer_id FROM officers WHERE full_name <> 'YAMSON, ROCLYN' LIMIT 1")->fetchColumn();
@@ -120,8 +120,8 @@ return [
         $prog = (string) $row['program_code'];
         $secId = (int) $row['section_id'];
 
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
         $finding = $tracker->addComment($did, $chairId, 'Review Insight', 'Temporary RQAT finding to archive/delete', ['CHAIRPERSON']);
         $fid = (int) $finding['comment_id'];
 
@@ -155,10 +155,10 @@ return [
         $cnt = (int) $pdo->query("SELECT COUNT(*) FROM v4_deliverable_comments WHERE comment_id = $fid")->fetchColumn();
         TestAssert::assertSame(0, $cnt, 'Deleted finding must no longer exist in DB');
     },
-    'V4FindingsAndCommentsTest::testCriterionWorkbenchAttachesFindingsAndCommentsToEachDeliverable' => static function (): void {
+    'FindingsAndCommentsTest::testCriterionWorkbenchAttachesFindingsAndCommentsToEachDeliverable' => static function (): void {
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
-        $tracker = new V4TrackerService($pdo);
+        (new MigrationService($pdo))->backfill();
+        $tracker = new TrackerService($pdo);
         $chairId = (int) $tracker->listActiveOfficers()[0]['officer_id'];
 
         $secRow = $pdo->query(
@@ -185,7 +185,7 @@ return [
         $d1 = (int) $dids[0];
         $d2 = (int) $dids[1];
 
-        $tracker = new V4TrackerService($pdo);
+        $tracker = new TrackerService($pdo);
         $findingBody = 'UNIQUE_DELIV_FINDING_' . uniqid('', true);
         $noteBody = 'UNIQUE_DELIV_NOTE_' . uniqid('', true);
         $auditBody = 'UNIQUE_DELIV_AUDIT_' . uniqid('', true);
@@ -194,7 +194,7 @@ return [
         $pdo->prepare('INSERT INTO v4_deliverable_comments (deliverable_id, officer_id, tag, body) VALUES (?, ?, ?, ?)')
             ->execute([$d1, $chairId, 'System Audit', $auditBody]);
 
-        $ctrl = new V4PortalController($pdo);
+        $ctrl = new PortalController($pdo);
         $html = $ctrl->showCriterionWorkbench([
             'officer_id' => $chairId,
             'full_name' => 'Chair Tester',

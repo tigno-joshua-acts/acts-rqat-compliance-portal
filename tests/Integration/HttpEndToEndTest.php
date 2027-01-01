@@ -5,13 +5,12 @@ use App\Config\Database;
 use App\Config\Env;
 use App\Config\Migrator;
 use App\Domain\DeliverablesV3Seeder;
-use App\Domain\ExistingFindingsSeeder;
 use App\Domain\Seeder;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 use App\Security\TotpService;
 
 return [
-    'V4HttpEndToEndTest::testLiveV4PasswordLoginTotpGateWorkbenchApiAndRedirects' => static function (): void {
+    'HttpEndToEndTest::testLiveV4PasswordLoginTotpGateWorkbenchApiAndRedirects' => static function (): void {
         Env::load('test');
         $pdo = Database::pdo('test');
         $dbName = Database::databaseName('test');
@@ -24,26 +23,33 @@ return [
         Migrator::migrate($pdo, dirname(__DIR__, 2) . '/sql/migrations');
         $seed = Seeder::seed(
             $pdo,
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json',
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/acts_profile.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
-        ExistingFindingsSeeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/existing_rqat_seed.json');
         DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
         $port = 18099;
         $publicDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'public';
         $devNull = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $env = array_merge($_ENV, getenv(), ['APP_ENV' => 'test']);
         $proc = proc_open(
-            ['D:\\xampp\\php\\php.exe', '-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . DIRECTORY_SEPARATOR . 'index.php'],
+            [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . DIRECTORY_SEPARATOR . 'index.php'],
             [0 => ['file', $devNull, 'r'], 1 => ['file', $devNull, 'w'], 2 => ['file', $devNull, 'w']],
             $pipes,
             dirname(__DIR__, 2),
             $env
         );
         TestAssert::assertTrue(is_resource($proc), 'PHP built-in server must start');
+        for ($w = 0; $w < 150; $w++) {
+            $sock = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
+            if (is_resource($sock)) {
+                fclose($sock);
+                break;
+            }
+            usleep(20000);
+        }
 
         $cookieFile = tempnam(sys_get_temp_dir(), 'rqat_v4_');
         $http = static function (string $method, string $path, array|string $body = [], bool $isJson = false) use ($port, $cookieFile): array {

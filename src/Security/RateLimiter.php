@@ -28,11 +28,26 @@ final class RateLimiter
             return;
         }
         if ((int) $row['is_locked'] === 1) {
+            $this->logRateLimit($rateKey);
             throw new RuntimeException('Too many failed attempts. Please try again later.', 429);
         }
         if ((int) $row['elapsed_sec'] <= $windowSeconds && (int) $row['attempts'] >= $maxAttempts) {
+            $this->logRateLimit($rateKey);
             throw new RuntimeException('Too many failed attempts. Please try again later.', 429);
         }
+    }
+
+    private function logRateLimit(string $rateKey): void
+    {
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO security_audit_logs (actor_officer_id, event_type, detail_json, ip_address)
+             VALUES (NULL, \'RATE_LIMITED_429\', ?, ?)'
+        );
+        $stmt->execute([
+            json_encode(['rate_key' => $rateKey], JSON_UNESCAPED_SLASHES),
+            $ip,
+        ]);
     }
 
     public function recordFailure(string $rateKey, int $maxAttempts = 10, int $windowSeconds = 900, ?int $now = null): void

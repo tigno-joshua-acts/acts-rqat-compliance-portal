@@ -30,8 +30,8 @@ return [
         Migrator::migrate($pdo, dirname(__DIR__, 2) . '/sql/migrations');
         $seed = Seeder::seed(
             $pdo,
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json',
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/acts_profile.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
 
@@ -58,7 +58,7 @@ return [
         $login = $auth->login('tigno.joshua.acts@gmail.com', 'StrongPass!2026#Acts', $totp->codeAt($enroll['base32_secret'], $now + 30), '127.0.0.1', $now + 30);
         TestAssert::assertSame('TIGNO, JOSHUA', $login['full_name']);
 
-        // Generic error on unknown user vs wrong password, and 10 failures -> 429 on 11th
+        // Generic error on unknown user vs wrong password, and 5 failures -> 429 on 6th
         $err1 = TestAssert::assertThrows(RuntimeException::class, static function () use ($auth, $now): void {
             $auth->login('nonexistent@gmail.com', 'WrongPass1234', '000000', '10.0.0.5', $now + 60);
         });
@@ -67,7 +67,7 @@ return [
         });
         TestAssert::assertSame($err1->getMessage(), $err2->getMessage(), 'Login errors must be generic');
 
-        for ($i = 0; $i < 9; $i++) {
+        for ($i = 0; $i < 4; $i++) {
             TestAssert::assertThrows(RuntimeException::class, static function () use ($auth, $now): void {
                 $auth->login('tigno.joshua.acts@gmail.com', 'WrongPass1234', '000000', '10.0.0.7', $now + 60);
             });
@@ -105,5 +105,18 @@ return [
             $auth->loginPasswordOnly('pearl.personal@gmail.com', 'PearlSecret!2026', '127.0.0.1', $now + 180);
         });
         TestAssert::assertTrue($repo->findOfficerById((int) $pearl['officer_id']) !== null, 'Deactivated officer record must remain for audit history');
+
+        // Re-enrollment via /setup-totp path (beginOfficerTotpEnrollment + completeOfficerTotpEnrollment)
+        $pdo->prepare('DELETE FROM auth_totp_secrets WHERE officer_id = ?')->execute([$login2['officer_id']]);
+        $reEnroll = $auth->beginOfficerTotpEnrollment($login2['officer_id']);
+        TestAssert::assertTrue(strlen($reEnroll['base32_secret']) >= 16, 'Re-enrollment must generate Base32 secret');
+        TestAssert::assertTrue(str_contains($reEnroll['otpauth_uri'], 'secret=' . $reEnroll['base32_secret']), 'otpauth URI must embed generated secret');
+        TestAssert::assertTrue(str_contains($reEnroll['svg_qr'], '<svg'), 'Re-enrollment must render SVG QR');
+        $recovery = $auth->completeOfficerTotpEnrollment(
+            $login2['officer_id'],
+            $totp->codeAt($reEnroll['base32_secret'], time()),
+            '127.0.0.1'
+        );
+        TestAssert::assertSame(8, count($recovery), 'Completing TOTP enrollment must issue 8 recovery codes');
     },
 ];

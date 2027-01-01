@@ -5,8 +5,8 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Config\Database;
 use App\Config\Env;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4TrackerService;
+use App\Domain\EvaluationService;
+use App\Domain\TrackerService;
 
 Env::load(getenv('APP_ENV') ?: null);
 $pdo = Database::pdo(getenv('APP_ENV') ?: null);
@@ -21,22 +21,27 @@ if ($secCount !== 29 || (int) ($partCounts['PART_I'] ?? 0) !== 17 || (int) ($par
     $errors[] = "Expected 29 instrument_sections (17 PART_I, 12 PART_II), got $secCount.";
 }
 
-// 2. Per-Program Instrument Rows (29 per program)
-foreach (V4EvaluationService::PROGRAMS as $prog) {
-    $cnt = (int) $pdo->query(
-        "SELECT COUNT(*) FROM application_instrument_rows r
-         INNER JOIN applications a ON a.application_id = r.application_id
-         WHERE a.program_code = " . $pdo->quote($prog)
-    )->fetchColumn();
+// 2. Active Cycle & Section States (29 per program in default cycle)
+$cycleSvc = new \App\Domain\CycleService($pdo);
+$defaultCycle = $cycleSvc->getDefaultCycle();
+$cycleId = (int) $defaultCycle['cycle_id'];
+foreach ((new EvaluationService($pdo))->listProgramsForCycle($defaultCycle) as $prog) {
+    $cntStmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM v5_cycle_section_states WHERE cycle_id = ? AND program_code = ?'
+    );
+    $cntStmt->execute([$cycleId, $prog]);
+    $cnt = (int) $cntStmt->fetchColumn();
     if ($cnt !== 29) {
-        $errors[] = "Program $prog has $cnt/29 application_instrument_rows.";
+        $errors[] = "Program $prog has $cnt/29 v5_cycle_section_states in default cycle.";
     }
 }
 
-// 3. Deliverables & Mappings (active, non-archived)
-$totalDelivs = (int) $pdo->query('SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL')->fetchColumn();
+// 3. Deliverables & Mappings (active, non-archived in default cycle)
+$delivStmt = $pdo->prepare('SELECT COUNT(*) FROM v3_deliverables WHERE cycle_id = ? AND archived_at IS NULL');
+$delivStmt->execute([$cycleId]);
+$totalDelivs = (int) $delivStmt->fetchColumn();
 if ($totalDelivs < 80) {
-    $errors[] = "Expected >= 80 active deliverables, got $totalDelivs.";
+    $errors[] = "Expected >= 80 active deliverables in default cycle, got $totalDelivs.";
 }
 $unmappedDelivs = (int) $pdo->query(
     'SELECT COUNT(*) FROM v3_deliverables d LEFT JOIN v4_deliverable_criteria_map m ON m.deliverable_id = d.deliverable_id WHERE m.deliverable_id IS NULL'
@@ -58,7 +63,7 @@ if ($missingLinks > 0) {
 }
 
 // 4. Unmapped Areas in Tracker
-$tracker = new V4TrackerService($pdo);
+$tracker = new TrackerService($pdo);
 $allData = $tracker->listForTracker(1, ['CHAIRPERSON'], ['officer_id' => 'ALL']);
 if ((int) $allData['total'] !== $totalDelivs) {
     $errors[] = "Tracker ALL count ({$allData['total']}) != v3_deliverables ($totalDelivs).";

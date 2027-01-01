@@ -2,22 +2,22 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4PresenceService;
+use App\Domain\PresenceService;
 use App\Security\AuthService;
 use App\Security\CryptoService;
 use App\Security\RateLimiter;
 use App\Security\SessionManager;
 use App\Security\TotpService;
-use App\Security\V4Rbac;
+use App\Security\Rbac;
 
 return [
-    'V4AuthRosterPresenceTest::testTotpGateRbacReadOnlyPingAndPresenceWindow' => static function (): void {
+    'AuthRosterPresenceTest::testTotpGateRbacReadOnlyPingAndPresenceWindow' => static function (): void {
         $pdo = Database::pdo('test');
 
-        TestAssert::assertTrue(V4Rbac::isSteeringCommittee(['PRESIDENT_BOT']), 'PRESIDENT_BOT must be Steering Committee');
-        TestAssert::assertTrue(V4Rbac::isSteeringCommittee(['BOT_MEMBER']), 'BOT_MEMBER must be Steering Committee');
-        TestAssert::assertTrue(V4Rbac::isSteeringCommittee(['CHAIRPERSON']), 'CHAIRPERSON must be Steering Committee');
-        TestAssert::assertFalse(V4Rbac::isSteeringCommittee(['PIC']), 'PIC must not be Steering Committee');
+        TestAssert::assertTrue(Rbac::isSteeringCommittee(['PRESIDENT_BOT']), 'PRESIDENT_BOT must be Steering Committee');
+        TestAssert::assertTrue(Rbac::isSteeringCommittee(['BOT_MEMBER']), 'BOT_MEMBER must be Steering Committee');
+        TestAssert::assertTrue(Rbac::isSteeringCommittee(['CHAIRPERSON']), 'CHAIRPERSON must be Steering Committee');
+        TestAssert::assertFalse(Rbac::isSteeringCommittee(['PIC']), 'PIC must not be Steering Committee');
 
         $officerId = (int) $pdo->query("SELECT officer_id FROM officers WHERE is_active = 1 LIMIT 1")->fetchColumn();
         TestAssert::assertTrue($officerId > 0, 'Seeded active officer must exist');
@@ -41,7 +41,7 @@ return [
         );
 
         // Presence ping & 45s window
-        $presence = new V4PresenceService($pdo);
+        $presence = new PresenceService($pdo);
         $presence->ping((int) $ro['session_id'], $officerId, '/tracker', $now);
         $active = $presence->listActiveViewers('/tracker', $now + 30);
         TestAssert::assertSame(1, count($active), 'Viewer seen 30s ago must appear');
@@ -59,7 +59,7 @@ return [
         $auth = new AuthService($pdo, new CryptoService(str_repeat('a', 64)), new TotpService(), new RateLimiter($pdo));
         TestAssert::assertTrue(method_exists($auth, 'loginPasswordOnly'), 'AuthService::loginPasswordOnly must exist');
     },
-    'V4AuthRosterPresenceTest::testSuperAdminTotpPolicyConfigurationAndOptionalDefault' => static function (): void {
+    'AuthRosterPresenceTest::testSuperAdminTotpPolicyConfigurationAndOptionalDefault' => static function (): void {
         $pdo = Database::pdo('test');
 
         $crypto = new CryptoService(\App\Config\Env::get('APP_ENCRYPTION_KEY'));
@@ -69,10 +69,10 @@ return [
         $rosterRepo = new \App\Domain\RosterRepository($pdo);
         $rosterCtrl = new \App\Http\RosterAdminController($rosterRepo, $auth);
 
-        TestAssert::assertTrue(V4Rbac::isSuperAdmin(['MIS_ADMIN']), 'MIS_ADMIN must be Super Admin');
-        TestAssert::assertTrue(V4Rbac::isSuperAdmin(['SUPER_ADMIN']), 'SUPER_ADMIN must be Super Admin');
-        TestAssert::assertFalse(V4Rbac::isSuperAdmin(['CHAIRPERSON']), 'CHAIRPERSON must not be Super Admin');
-        TestAssert::assertFalse(V4Rbac::isSuperAdmin(['PIC']), 'PIC must not be Super Admin');
+        TestAssert::assertTrue(Rbac::isSuperAdmin(['MIS_ADMIN']), 'MIS_ADMIN must be Super Admin');
+        TestAssert::assertTrue(Rbac::isSuperAdmin(['SUPER_ADMIN']), 'SUPER_ADMIN must be Super Admin');
+        TestAssert::assertFalse(Rbac::isSuperAdmin(['CHAIRPERSON']), 'CHAIRPERSON must not be Super Admin');
+        TestAssert::assertFalse(Rbac::isSuperAdmin(['PIC']), 'PIC must not be Super Admin');
 
         // Default mode: super_admin_only
         TestAssert::assertSame('super_admin_only', $auth->getTotpEnforcementMode(), 'Default TOTP mode must be super_admin_only');
@@ -85,6 +85,7 @@ return [
         $picRow = $rosterRepo->findOfficerByName('CARANDANG, PEARL');
         TestAssert::assertTrue($picRow !== null, 'Seeded PIC must exist');
         $picId = (int) $picRow['officer_id'];
+        $pdo->prepare('UPDATE officers SET is_active = 1 WHERE officer_id = ?')->execute([$picId]);
         $pdo->prepare('DELETE FROM auth_totp_secrets WHERE officer_id = ?')->execute([$picId]);
 
         $tok = $auth->issueToken($picId, 'pearl.optional.totp@gmail.com', 'ACTIVATE', $adminId, 3600, '127.0.0.1');

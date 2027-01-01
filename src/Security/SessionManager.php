@@ -44,7 +44,7 @@ final class SessionManager
     }
 
     /**
-     * @return array{session_id: int, officer_id: int, full_name: string, csrf_token: string, roles: list<string>, dual_hat_conflict_keys: list<string>, step_up_age_seconds: int|null, totp_state: string}|null
+     * @return array{session_id: int, officer_id: int, full_name: string, csrf_token: string, active_cycle_id: int|null, roles: list<string>, dual_hat_conflict_keys: list<string>, step_up_age_seconds: int|null, totp_state: string}|null
      */
     public function validateAndTouch(string $plainToken, ?int $now = null): ?array
     {
@@ -54,11 +54,17 @@ final class SessionManager
     /**
      * Read-only validation (used by 15s presence heartbeat so idle timeout is preserved).
      *
-     * @return array{session_id: int, officer_id: int, full_name: string, csrf_token: string, roles: list<string>, dual_hat_conflict_keys: list<string>, step_up_age_seconds: int|null, totp_state: string}|null
+     * @return array{session_id: int, officer_id: int, full_name: string, csrf_token: string, active_cycle_id: int|null, roles: list<string>, dual_hat_conflict_keys: list<string>, step_up_age_seconds: int|null, totp_state: string}|null
      */
     public function validateReadOnly(string $plainToken, ?int $now = null): ?array
     {
         return $this->loadAndVerifySession($plainToken, $now ?? time(), false);
+    }
+
+    public function setActiveCycle(int $sessionId, int $cycleId): void
+    {
+        $this->pdo->prepare('UPDATE auth_sessions SET active_cycle_id = ? WHERE session_id = ? AND revoked_at IS NULL')
+            ->execute([$cycleId, $sessionId]);
     }
 
     public function updateTotpState(int $sessionId, string $totpState, bool $markStepUp = false, ?int $now = null): void
@@ -85,7 +91,7 @@ final class SessionManager
         $hash = hash('sha256', $plainToken);
 
         $stmt = $this->pdo->prepare(
-            'SELECT s.session_id, s.officer_id, s.csrf_token, s.idle_expires_at, s.abs_expires_at, s.step_up_verified_at, s.totp_state,
+            'SELECT s.session_id, s.officer_id, s.csrf_token, s.active_cycle_id, s.idle_expires_at, s.abs_expires_at, s.step_up_verified_at, s.totp_state,
                     CASE WHEN s.step_up_verified_at IS NULL THEN NULL ELSE TIMESTAMPDIFF(SECOND, s.step_up_verified_at, ?) END AS step_up_age_sec,
                     o.full_name, o.dual_hat_conflict_keys, o.is_active
              FROM auth_sessions s
@@ -127,6 +133,7 @@ final class SessionManager
             'officer_id' => (int) $row['officer_id'],
             'full_name' => (string) $row['full_name'],
             'csrf_token' => (string) $row['csrf_token'],
+            'active_cycle_id' => $row['active_cycle_id'] !== null ? (int) $row['active_cycle_id'] : null,
             'roles' => $roles,
             'dual_hat_conflict_keys' => is_array($conflicts) ? $conflicts : [],
             'step_up_age_seconds' => $row['step_up_age_sec'] !== null ? (int) $row['step_up_age_sec'] : null,

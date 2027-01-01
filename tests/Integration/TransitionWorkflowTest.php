@@ -2,15 +2,15 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4MigrationService;
-use App\Domain\V4TrackerService;
+use App\Domain\MigrationService;
+use App\Domain\TrackerService;
 
 return [
-    'V4TransitionWorkflowTest::testGuidedTransitionsGuardsAndAntiSelfReview' => static function (): void {
+    'TransitionWorkflowTest::testGuidedTransitionsGuardsAndAntiSelfReview' => static function (): void {
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
-        $tracker = new V4TrackerService($pdo);
+        $tracker = new TrackerService($pdo);
         $officers = $tracker->listActiveOfficers();
         $leadId = (int) $officers[0]['officer_id'];
         $reviewerId = (int) $officers[1]['officer_id'];

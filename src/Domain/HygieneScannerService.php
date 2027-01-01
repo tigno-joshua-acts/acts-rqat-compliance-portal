@@ -7,7 +7,21 @@ use RuntimeException;
 
 final class HygieneScannerService
 {
-    private const ENGINE_SCRIPT = 'c:\\2026RQAT\\.agents\\skills\\rqat-artifact-and-audit-engine\\scripts\\rqat_engine.py';
+    public static function engineScriptPath(): string
+    {
+        return dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '.agents' . DIRECTORY_SEPARATOR . 'skills'
+            . DIRECTORY_SEPARATOR . 'rqat-artifact-and-audit-engine' . DIRECTORY_SEPARATOR . 'scripts' . DIRECTORY_SEPARATOR . 'rqat_engine.py';
+    }
+
+    public static function isEngineAvailable(): bool
+    {
+        return is_file(self::engineScriptPath());
+    }
+
+    public static function isTemplateMasterAvailable(): bool
+    {
+        return is_file('C:\\Document Templates\\ACTS_ISO_Controlled_Document_Template_Letter_Portrait-v6.docx');
+    }
 
     /**
      * @return array{passed: bool, finding_count: int, findings: list<array<string, mixed>>}
@@ -111,7 +125,8 @@ final class HygieneScannerService
      */
     private function runPython(array $args): array
     {
-        $cmd = array_merge(['python', self::ENGINE_SCRIPT], $args);
+        $py = PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3';
+        $cmd = array_merge([$py, self::engineScriptPath()], $args);
         $devNull = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $proc = proc_open(
             $cmd,

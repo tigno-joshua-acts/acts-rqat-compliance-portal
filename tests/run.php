@@ -79,9 +79,9 @@ $tests = [];
 
 $tests['BootstrapHealthTest::testEnvAndDatabaseConnection'] = static function (): void {
     Env::reset();
-    $vars = Env::load('test');
+    Env::load('test');
     TestAssert::assertSame('actscolleges_rqat_test', Database::databaseName('test'));
-    TestAssert::assertTrue(strlen($vars['APP_ENCRYPTION_KEY'] ?? '') === 64, 'APP_ENCRYPTION_KEY must be 64 hex chars');
+    TestAssert::assertTrue(strlen(Env::get('APP_ENCRYPTION_KEY', '')) === 64, 'APP_ENCRYPTION_KEY must be 64 hex chars');
     Database::ensureDatabase('test');
     $val = Database::pdo('test')->query('SELECT 1')->fetchColumn();
     TestAssert::assertSame(1, (int) $val);
@@ -92,7 +92,7 @@ $tests['BootstrapHealthTest::testHealthProbeZeroLeakOnSuccessAndFailure'] = stat
     $runPhp = static function (array $envOverrides) use ($healthPath): string {
         $desc = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $env = array_merge($_ENV, getenv(), $envOverrides);
-        $proc = proc_open(['D:\\xampp\\php\\php.exe', $healthPath], $desc, $pipes, null, $env);
+        $proc = proc_open([PHP_BINARY, $healthPath], $desc, $pipes, null, $env);
         TestAssert::assertTrue(is_resource($proc), 'proc_open must launch php');
         $out = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
@@ -109,11 +109,13 @@ $tests['BootstrapHealthTest::testHealthProbeZeroLeakOnSuccessAndFailure'] = stat
     TestAssert::assertFalse(str_contains($outFail, 'SQLSTATE'), 'Health failure must not leak SQLSTATE');
 };
 
-foreach (glob(__DIR__ . '/Integration/*Test.php') ?: [] as $testFile) {
-    $loaded = require $testFile;
-    if (is_array($loaded)) {
-        foreach ($loaded as $name => $fn) {
-            $tests[$name] = $fn;
+foreach (['Unit', 'Integration', 'Sanity'] as $tier) {
+    foreach (glob(__DIR__ . '/' . $tier . '/*Test.php') ?: [] as $testFile) {
+        $loaded = require $testFile;
+        if (is_array($loaded)) {
+            foreach ($loaded as $name => $fn) {
+                $tests[$name] = $fn;
+            }
         }
     }
 }

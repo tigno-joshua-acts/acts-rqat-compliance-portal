@@ -39,13 +39,14 @@ final class DeliverablesV3Seeder
             $officerMap[strtoupper((string) $row['full_name'])] = (int) $row['officer_id'];
         }
         $fallbackId = reset($officerMap) ?: 1;
+        $defaultCycleId = (int) ($pdo->query('SELECT cycle_id FROM compliance_cycles ORDER BY is_default DESC, cycle_id ASC LIMIT 1')->fetchColumn() ?: 1);
 
         $delivStmt = $pdo->prepare(
             "INSERT INTO v3_deliverables (
-                deliverable_key, ltr_code, item_code, eval_area, finding_summary,
+                cycle_id, deliverable_key, ltr_code, item_code, eval_area, finding_summary,
                 required_artifact, doc_code, eval_citation, program_scope,
                 lead_officer_id, joint_role_hint, target_gate_date
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 eval_area = VALUES(eval_area),
                 finding_summary = VALUES(finding_summary),
@@ -63,6 +64,7 @@ final class DeliverablesV3Seeder
             $leadName = strtoupper((string) ($d['lead_officer_name'] ?? ''));
             $leadId = $officerMap[$leadName] ?? $fallbackId;
             $delivStmt->execute([
+                $defaultCycleId,
                 (string) $d['deliverable_key'],
                 (string) $d['ltr_code'],
                 (string) $d['item_code'],

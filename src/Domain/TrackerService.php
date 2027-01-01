@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Domain;
 
-use App\Security\V4Rbac;
+use App\Security\Rbac;
 use PDO;
 use RuntimeException;
 
@@ -13,7 +13,7 @@ use RuntimeException;
  * DOCUMENT (DOC-xxx) vs EXECUTION (TSK-xxx) invariants, reassignment requests,
  * comments/audit trail, and automatic criterion rollup.
  */
-final class V4TrackerService
+final class TrackerService
 {
     public const VALID_STATUSES = ['Not Started', 'Drafting', 'For Review', 'Finalized'];
     public const VALID_COMMENT_TAGS = ['Progress Note', 'Review Insight', 'Blocker / Issue', 'Reassignment Request', 'System Audit'];
@@ -38,17 +38,38 @@ final class V4TrackerService
      * @param array<string, mixed> $filters
      * @return array<string, mixed>
      */
-    public function listForTracker(int $viewerOfficerId, array $viewerRoles, array $filters = []): array
+    /**
+     * @param list<string> $viewerRoles
+     * @param array<string, mixed> $filters
+     * @param array<string, mixed>|null $cycle
+     * @return array<string, mixed>
+     */
+    public function listForTracker(int $viewerOfficerId, array $viewerRoles, array $filters = [], ?array $cycle = null): array
     {
-        $isSteering = V4Rbac::isSteeringCommittee($viewerRoles);
+        $isSteering = Rbac::isSteeringCommittee($viewerRoles);
         $requestedOfficer = isset($filters['officer_id']) && $filters['officer_id'] !== '' ? (string) $filters['officer_id'] : (string) $viewerOfficerId;
 
         if (!$isSteering && $requestedOfficer !== (string) $viewerOfficerId) {
             throw new RuntimeException('Regular PICs can only view their own assigned tracker.', 403);
         }
 
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $part1HostId = $cycleSvc->part1SourceCycleId($activeCycle);
+
         $where = ['d.archived_at IS NULL'];
         $params = [];
+
+        if ($part1HostId === $cycleId) {
+            $where[] = 'd.cycle_id = ?';
+            $params[] = $cycleId;
+        } else {
+            $where[] = "((d.cycle_id = ? AND EXISTS (SELECT 1 FROM v4_deliverable_criteria_map mp2 INNER JOIN instrument_sections sp2 ON sp2.section_id = mp2.section_id WHERE mp2.deliverable_id = d.deliverable_id AND sp2.part_type = 'PART_II'))
+                      OR (d.cycle_id = ? AND EXISTS (SELECT 1 FROM v4_deliverable_criteria_map mp1 INNER JOIN instrument_sections sp1 ON sp1.section_id = mp1.section_id WHERE mp1.deliverable_id = d.deliverable_id AND sp1.part_type = 'PART_I')))";
+            $params[] = $cycleId;
+            $params[] = $part1HostId;
+        }
 
         if ($requestedOfficer !== 'ALL') {
             $oid = (int) $requestedOfficer;
@@ -70,14 +91,15 @@ final class V4TrackerService
         }
 
         $program = strtoupper(trim((string) ($filters['program'] ?? '')));
-        if (in_array($program, ['BSCS', 'BSEMC', 'BSIS'], true)) {
+        if ($program !== '' && $program !== 'ALL' && preg_match('/^[A-Z0-9_]{2,32}$/', $program)) {
             $where[] = "EXISTS (SELECT 1 FROM v4_deliverable_criteria_map m WHERE m.deliverable_id = d.deliverable_id AND m.program_code = ?)";
             $params[] = $program;
         }
 
         $q = trim((string) ($filters['q'] ?? ''));
         if ($q !== '') {
-            $like = '%' . $q . '%';
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q);
+            $like = '%' . $escaped . '%';
             $where[] = '(d.doc_code LIKE ? OR d.item_code LIKE ? OR d.deliverable_key LIKE ? OR d.required_artifact LIKE ? OR d.finding_summary LIKE ?)';
             array_push($params, $like, $like, $like, $like, $like);
         }
@@ -259,7 +281,9 @@ final class V4TrackerService
     public function updateDeliverable(int $deliverableId, int $actorId, array $actorRoles, array $payload): array
     {
         $row = $this->fetchDeliverable($deliverableId);
-        $isSteering = V4Rbac::isSteeringCommittee($actorRoles);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($row['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $row['cycle_id']);
+        $isSteering = Rbac::isSteeringCommittee($actorRoles);
         $isOwner = (int) $row['lead_officer_id'] === $actorId || (int) ($row['co_owner_officer_id'] ?? 0) === $actorId;
 
         if (!$isSteering && !$isOwner) {
@@ -366,7 +390,9 @@ final class V4TrackerService
     public function transitionDeliverable(int $deliverableId, int $actorId, array $actorRoles, array $payload): array
     {
         $row = $this->fetchDeliverable($deliverableId);
-        $isSteering = V4Rbac::isSteeringCommittee($actorRoles);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($row['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $row['cycle_id']);
+        $isSteering = Rbac::isSteeringCommittee($actorRoles);
         $isOwner = (int) $row['lead_officer_id'] === $actorId || (int) ($row['co_owner_officer_id'] ?? 0) === $actorId;
 
         if (!$isSteering && !$isOwner) {
@@ -441,7 +467,9 @@ final class V4TrackerService
     public function requestReassignment(int $deliverableId, int $actorId, array $actorRoles, int $proposedOfficerId, string $reason, int $expectedVersion, ?int $proposedCoOwnerId = null): array
     {
         $row = $this->fetchDeliverable($deliverableId);
-        $isSteering = V4Rbac::isSteeringCommittee($actorRoles);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($row['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $row['cycle_id']);
+        $isSteering = Rbac::isSteeringCommittee($actorRoles);
         $isOwner = (int) $row['lead_officer_id'] === $actorId || (int) ($row['co_owner_officer_id'] ?? 0) === $actorId;
         if (!$isSteering && !$isOwner) {
             throw new RuntimeException('Only the assigned PIC or Steering Committee can request reassignment.', 403);
@@ -488,10 +516,12 @@ final class V4TrackerService
      */
     public function resolveReassignment(int $deliverableId, int $actorId, array $actorRoles, string $decision): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can approve or decline reassignment requests.', 403);
         }
         $row = $this->fetchDeliverable($deliverableId);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($row['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $row['cycle_id']);
         $targetOid = (int) ($row['reassignment_requested_to_officer_id'] ?? 0);
         if ($targetOid <= 0) {
             throw new RuntimeException('No pending reassignment request on this item.', 422);
@@ -515,6 +545,7 @@ final class V4TrackerService
                 'System Audit',
                 sprintf('Reassignment approved by %s (Lead: %s -> %s; Co-PIC: %s)', $actorName, $this->officerName($oldLead), $this->officerName($targetOid), $coLabel)
             );
+            $this->logAudit($actorId, 'REASSIGNMENT_APPROVED', ['deliverable_id' => $deliverableId, 'old_lead_id' => $oldLead, 'new_lead_id' => $targetOid]);
         } else {
             $this->pdo->prepare(
                 "UPDATE v3_deliverables
@@ -536,9 +567,9 @@ final class V4TrackerService
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    public function createDeliverable(int $actorId, array $actorRoles, array $payload): array
+    public function createDeliverable(int $actorId, array $actorRoles, array $payload, ?array $cycle = null): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can add new requirements or tasks.', 403);
         }
         $taskType = strtoupper(trim((string) ($payload['task_type'] ?? 'DOCUMENT')));
@@ -550,7 +581,23 @@ final class V4TrackerService
         if ($title === '' || $leadId <= 0) {
             throw new RuntimeException('Title and Lead PIC are required.', 422);
         }
+        $progScope = strtoupper(trim((string) ($payload['program_scope'] ?? 'INSTITUTIONAL')));
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, $progScope);
         $this->assertActiveOfficer($leadId, 'Lead PIC');
+
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? (!empty($payload['cycle_id']) ? $cycleSvc->getCycle((int) $payload['cycle_id']) : null) ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $sectionId = (int) ($payload['section_id'] ?? 0);
+        $targetCycleId = $cycleId;
+        if ($sectionId > 0) {
+            $ptStmt = $this->pdo->prepare('SELECT part_type FROM instrument_sections WHERE section_id = ?');
+            $ptStmt->execute([$sectionId]);
+            if ((string) $ptStmt->fetchColumn() === 'PART_I') {
+                $targetCycleId = $cycleSvc->part1SourceCycleId($activeCycle);
+            }
+        }
+        $cycleSvc->requireWritableCycle($targetCycleId);
 
         $prefix = $taskType === 'EXECUTION' ? 'TSK' : 'DOC';
         $nextNum = ((int) $this->pdo->query('SELECT COALESCE(MAX(deliverable_id), 0) FROM v3_deliverables')->fetchColumn()) + 1;
@@ -558,14 +605,26 @@ final class V4TrackerService
         if ($code === '') {
             $code = sprintf('%s-%03d', $prefix, $nextNum);
         }
-        $delivKey = 'V4-' . $code . '-' . $nextNum;
-        $dueDate = $this->validateIsoDate((string) ($payload['target_gate_date'] ?? '2027-01-09'), 'Target due date');
-        $programScope = strtoupper(trim((string) ($payload['program_code'] ?? 'BSCS')));
-        if (!in_array($programScope, ['BSCS', 'BSEMC', 'BSIS', 'INSTITUTIONAL'], true)) {
-            $programScope = 'BSCS';
+        $delivKey = trim((string) ($payload['deliverable_key'] ?? ''));
+        if ($delivKey === '') {
+            $delivKey = 'V4-' . $code . '-' . $nextNum;
+        }
+        $dupStmt = $this->pdo->prepare('SELECT deliverable_id, archived_at FROM v3_deliverables WHERE cycle_id = ? AND deliverable_key = ?');
+        $dupStmt->execute([$targetCycleId, $delivKey]);
+        $dupRow = $dupStmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($dupRow)) {
+            $hint = !empty($dupRow['archived_at']) ? ' (archived — restore instead)' : '';
+            throw new RuntimeException('Deliverable key "' . $delivKey . '" already exists in this cycle' . $hint . '.', 409);
         }
 
-        $sectionId = (int) ($payload['section_id'] ?? 0);
+        $defaultGate = !empty($activeCycle['internal_gate_date']) ? (string) $activeCycle['internal_gate_date'] : '2027-01-09';
+        $dueDate = $this->validateIsoDate((string) ($payload['target_gate_date'] ?? $defaultGate), 'Target due date');
+        $allowedPrograms = (new EvaluationService($this->pdo))->listProgramsForCycle($activeCycle);
+        $programScope = strtoupper(trim((string) ($payload['program_code'] ?? ($allowedPrograms[0] ?? 'BSCS'))));
+        if ($programScope !== 'INSTITUTIONAL' && $programScope !== 'ALL' && !in_array($programScope, $allowedPrograms, true)) {
+            $programScope = $allowedPrograms[0] ?? 'BSCS';
+        }
+
         $evalArea = trim((string) ($payload['eval_area'] ?? ''));
         if ($evalArea === '' && $sectionId > 0) {
             $evalArea = $this->deriveEvalAreaFromSectionId($sectionId);
@@ -577,11 +636,12 @@ final class V4TrackerService
 
         $ins = $this->pdo->prepare(
             "INSERT INTO v3_deliverables
-                (deliverable_key, ltr_code, item_code, eval_area, finding_summary, required_artifact, requirement_description, doc_code, eval_citation,
+                (cycle_id, deliverable_key, ltr_code, item_code, eval_area, finding_summary, required_artifact, requirement_description, doc_code, eval_citation,
                  program_scope, lead_officer_id, target_gate_date, stage, task_type, v4_status, row_version)
-             VALUES (?, 'ACTS-2026-V4', ?, ?, ?, ?, ?, ?, 'CHED V4 Added', ?, ?, ?, 'DRAFT', ?, 'Not Started', 1)"
+             VALUES (?, ?, 'ACTS-2026-V4', ?, ?, ?, ?, ?, ?, 'CHED V4 Added', ?, ?, ?, 'DRAFT', ?, 'Not Started', 1)"
         );
         $ins->execute([
+            $targetCycleId,
             $delivKey,
             substr($code, 0, 16),
             substr($evalArea, 0, 255),
@@ -597,7 +657,7 @@ final class V4TrackerService
         $newId = (int) $this->pdo->lastInsertId();
 
         if ($sectionId > 0) {
-            $progs = $programScope === 'INSTITUTIONAL' ? ['BSCS', 'BSEMC', 'BSIS'] : [$programScope];
+            $progs = ($programScope === 'INSTITUTIONAL' || $programScope === 'ALL') ? $allowedPrograms : [$programScope];
             $mapIns = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)');
             foreach ($progs as $p) {
                 $mapIns->execute([$newId, $p, $sectionId]);
@@ -615,11 +675,12 @@ final class V4TrackerService
      */
     public function addComment(int $deliverableId, int $actorId, string $tag, string $body, ?array $actorRoles = null): array
     {
-        $this->fetchDeliverable($deliverableId);
+        $row = $this->fetchDeliverable($deliverableId);
+        (new CycleService($this->pdo))->requireWritableCycle((int) $row['cycle_id']);
         if (!in_array($tag, ['Progress Note', 'Review Insight', 'Blocker / Issue'], true)) {
             $tag = 'Progress Note';
         }
-        if ($actorRoles !== null && in_array($tag, ['Review Insight', 'Blocker / Issue'], true) && !V4Rbac::isSteeringCommittee($actorRoles)) {
+        if ($actorRoles !== null && in_array($tag, ['Review Insight', 'Blocker / Issue'], true) && !Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can post official findings or blockers.', 403);
         }
         $clean = trim($body);
@@ -636,7 +697,7 @@ final class V4TrackerService
      */
     public function resolveComment(int $commentId, int $actorId, array $actorRoles, string $action = 'resolve', string $resolutionNote = ''): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can resolve or reopen findings.', 403);
         }
         $row = $this->fetchComment($commentId);
@@ -645,6 +706,8 @@ final class V4TrackerService
         }
 
         $did = (int) $row['deliverable_id'];
+        $dRow = $this->fetchDeliverable($did);
+        (new CycleService($this->pdo))->requireWritableCycle((int) $dRow['cycle_id']);
         $actorName = $this->officerName($actorId);
         if ($action === 'reopen') {
             $this->pdo->prepare('UPDATE v4_deliverable_comments SET resolved_at = NULL, resolved_by_officer_id = NULL, resolution_note = NULL WHERE comment_id = ?')
@@ -674,7 +737,7 @@ final class V4TrackerService
      */
     public function archiveComment(int $commentId, int $actorId, array $actorRoles, string $action = 'archive'): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can archive or restore findings.', 403);
         }
         $row = $this->fetchComment($commentId);
@@ -682,6 +745,8 @@ final class V4TrackerService
             throw new RuntimeException('Only Review Insight or Blocker / Issue entries can be archived.', 422);
         }
         $did = (int) $row['deliverable_id'];
+        $dRow = $this->fetchDeliverable($did);
+        (new CycleService($this->pdo))->requireWritableCycle((int) $dRow['cycle_id']);
         $actorName = $this->officerName($actorId);
         if ($action === 'restore') {
             $this->pdo->prepare('UPDATE v4_deliverable_comments SET archived_at = NULL, archived_by_officer_id = NULL WHERE comment_id = ?')
@@ -703,7 +768,7 @@ final class V4TrackerService
      */
     public function deleteComment(int $commentId, int $actorId, array $actorRoles): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can delete findings.', 403);
         }
         $row = $this->fetchComment($commentId);
@@ -711,6 +776,8 @@ final class V4TrackerService
             throw new RuntimeException('Only Review Insight or Blocker / Issue entries can be deleted.', 422);
         }
         $did = (int) $row['deliverable_id'];
+        $dRow = $this->fetchDeliverable($did);
+        (new CycleService($this->pdo))->requireWritableCycle((int) $dRow['cycle_id']);
         $actorName = $this->officerName($actorId);
         $this->pdo->prepare('DELETE FROM v4_deliverable_comments WHERE comment_id = ?')->execute([$commentId]);
         $this->insertComment($did, $actorId, 'System Audit', sprintf('Deleted finding #%d (%s) by %s', $commentId, (string) $row['tag'], $actorName));
@@ -738,18 +805,32 @@ final class V4TrackerService
     }
 
     /**
+     * @param array<string, mixed>|null $cycle
      * @return list<array<string, mixed>>
      */
-    public function topPriorityTasks(int $officerId, int $limit = 3): array
+    public function topPriorityTasks(int $officerId, int $limit = 3, ?array $cycle = null): array
     {
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $part1HostId = $cycleSvc->part1SourceCycleId($activeCycle);
+
+        $cycleWhere = $part1HostId === $cycleId
+            ? 'cycle_id = ?'
+            : "((cycle_id = ? AND EXISTS (SELECT 1 FROM v4_deliverable_criteria_map mp2 INNER JOIN instrument_sections sp2 ON sp2.section_id = mp2.section_id WHERE mp2.deliverable_id = v3_deliverables.deliverable_id AND sp2.part_type = 'PART_II'))
+                OR (cycle_id = ? AND EXISTS (SELECT 1 FROM v4_deliverable_criteria_map mp1 INNER JOIN instrument_sections sp1 ON sp1.section_id = mp1.section_id WHERE mp1.deliverable_id = v3_deliverables.deliverable_id AND sp1.part_type = 'PART_I')))";
+        $params = $part1HostId === $cycleId
+            ? [$officerId, $officerId, $cycleId]
+            : [$officerId, $officerId, $cycleId, $part1HostId];
+
         $stmt = $this->pdo->prepare(
             "SELECT deliverable_id, row_version, lead_officer_id, doc_code, item_code, task_type, v4_status, required_artifact, target_gate_date, for_review_url, finalized_url, completion_note
              FROM v3_deliverables
-             WHERE (lead_officer_id = ? OR co_owner_officer_id = ?) AND archived_at IS NULL AND v4_status <> 'Finalized'
+             WHERE (lead_officer_id = ? OR co_owner_officer_id = ?) AND archived_at IS NULL AND v4_status <> 'Finalized' AND {$cycleWhere}
              ORDER BY target_gate_date ASC, FIELD(v4_status, 'For Review', 'Drafting', 'Not Started'), deliverable_id ASC
              LIMIT " . max(1, $limit)
         );
-        $stmt->execute([$officerId, $officerId]);
+        $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -760,10 +841,12 @@ final class V4TrackerService
      */
     public function archiveDeliverable(int $deliverableId, int $actorId, array $actorRoles, array $payload): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee or Program Chairs can archive requirements.', 403);
         }
         $cur = $this->fetchDeliverable($deliverableId);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($cur['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $cur['cycle_id']);
         $expectedVersion = (int) ($payload['row_version'] ?? 0);
         if ($expectedVersion <= 0 || (int) $cur['row_version'] !== $expectedVersion) {
             throw new RuntimeException('Row was modified by another user. Reload and try again.', 409);
@@ -782,6 +865,7 @@ final class V4TrackerService
 
         $note = $reason !== '' ? "Archived requirement: {$reason}" : 'Archived requirement as unnecessary.';
         $this->insertComment($deliverableId, $actorId, 'System Audit', $note);
+        $this->logAudit($actorId, 'DELIVERABLE_ARCHIVED', ['deliverable_id' => $deliverableId, 'reason' => $reason]);
         $this->recalculateMappedCriteriaForDeliverable($deliverableId);
 
         return $this->fetchDeliverable($deliverableId);
@@ -794,10 +878,12 @@ final class V4TrackerService
      */
     public function restoreDeliverable(int $deliverableId, int $actorId, array $actorRoles, array $payload): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee or Program Chairs can restore requirements.', 403);
         }
         $cur = $this->fetchDeliverable($deliverableId);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($cur['program_scope'] ?? ''));
+        (new CycleService($this->pdo))->requireWritableCycle((int) $cur['cycle_id']);
         $expectedVersion = (int) ($payload['row_version'] ?? 0);
         if ($expectedVersion <= 0 || (int) $cur['row_version'] !== $expectedVersion) {
             throw new RuntimeException('Row was modified by another user. Reload and try again.', 409);
@@ -814,6 +900,7 @@ final class V4TrackerService
         }
 
         $this->insertComment($deliverableId, $actorId, 'System Audit', 'Restored archived requirement.');
+        $this->logAudit($actorId, 'DELIVERABLE_RESTORED', ['deliverable_id' => $deliverableId]);
         $this->recalculateMappedCriteriaForDeliverable($deliverableId);
 
         return $this->fetchDeliverable($deliverableId);
@@ -826,18 +913,22 @@ final class V4TrackerService
      */
     public function editDeliverableStructure(int $deliverableId, int $actorId, array $actorRoles, array $payload): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee or Program Chairs can edit requirement structure.', 403);
         }
         $cur = $this->fetchDeliverable($deliverableId);
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, (string) ($cur['program_scope'] ?? ''));
+        $cycleSvc = new CycleService($this->pdo);
+        $delivCycle = $cycleSvc->requireWritableCycle((int) $cur['cycle_id']);
         $expectedVersion = (int) ($payload['row_version'] ?? 0);
         if ($expectedVersion <= 0 || (int) $cur['row_version'] !== $expectedVersion) {
             throw new RuntimeException('Row was modified by another user. Reload and try again.', 409);
         }
 
+        $allowedProgs = (new EvaluationService($this->pdo))->listProgramsForCycle($delivCycle);
         $programScope = strtoupper(trim((string) ($payload['program_scope'] ?? $cur['program_scope'])));
-        if (!in_array($programScope, ['BSCS', 'BSEMC', 'BSIS', 'ALL'], true)) {
-            throw new RuntimeException('Program scope must be BSCS, BSEMC, BSIS, or ALL.', 422);
+        if (!in_array($programScope, array_merge($allowedProgs, ['ALL', 'INSTITUTIONAL']), true)) {
+            throw new RuntimeException('Invalid program_scope for this cycle.', 422);
         }
         $taskType = strtoupper(trim((string) ($payload['task_type'] ?? $cur['task_type'])));
         if (!in_array($taskType, ['DOCUMENT', 'EXECUTION'], true)) {
@@ -913,7 +1004,7 @@ final class V4TrackerService
             $allPairs = $oldPairs;
             if ($hasMappingPayload) {
                 $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?')->execute([$deliverableId]);
-                $mapProgs = $programScope === 'ALL' ? ['BSCS', 'BSEMC', 'BSIS'] : [$programScope];
+                $mapProgs = ($programScope === 'ALL' || $programScope === 'INSTITUTIONAL') ? $allowedProgs : [$programScope];
                 $insMap = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)');
                 foreach ($mapProgs as $mp) {
                     foreach ($secIds as $sid) {
@@ -941,24 +1032,27 @@ final class V4TrackerService
      *
      * @return array<string, mixed>
      */
-    public function setBinderCheck(int $deliverableId, string $programCode, bool $inBinder, int $actorId): array
+    public function setBinderCheck(int $deliverableId, string $programCode, bool $inBinder, int $actorId, ?int $activeCycleId = null): array
     {
         $prog = strtoupper(trim($programCode));
-        if (!in_array($prog, V4EvaluationService::PROGRAMS, true)) {
-            throw new RuntimeException('Program code must be BSCS, BSEMC, or BSIS.', 422);
+        if ($prog === 'ALL' || !preg_match('/^[A-Z0-9_]{2,32}$/', $prog)) {
+            throw new RuntimeException('Program code must be a specific program (not ALL).', 422);
         }
-        $this->fetchDeliverable($deliverableId);
+        $deliv = $this->fetchDeliverable($deliverableId);
+        $targetCycleId = ($activeCycleId !== null && $activeCycleId > 0) ? $activeCycleId : (int) $deliv['cycle_id'];
+        (new CycleService($this->pdo))->requireWritableCycle($targetCycleId);
         $this->assertActiveOfficer($actorId, 'Officer');
 
         $stmt = $this->pdo->prepare(
-            'INSERT INTO v4_binder_checks (deliverable_id, program_code, in_binder, checked_by_officer_id, checked_at)
-             VALUES (?, ?, ?, ?, ?)
+            'INSERT INTO v4_binder_checks (cycle_id, deliverable_id, program_code, in_binder, checked_by_officer_id, checked_at)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 in_binder = VALUES(in_binder),
                 checked_by_officer_id = VALUES(checked_by_officer_id),
                 checked_at = VALUES(checked_at)'
         );
         $stmt->execute([
+            $targetCycleId,
             $deliverableId,
             $prog,
             $inBinder ? 1 : 0,
@@ -967,6 +1061,7 @@ final class V4TrackerService
         ]);
 
         return [
+            'cycle_id' => $targetCycleId,
             'deliverable_id' => $deliverableId,
             'program_code' => $prog,
             'in_binder' => $inBinder,
@@ -982,7 +1077,7 @@ final class V4TrackerService
             return '';
         }
         $partLbl = ((string) $secRow['part_type'] === 'PART_I') ? 'Part I' : 'Part II';
-        return $partLbl . ' — ' . V4EvaluationService::officialAreaLabel((string) $secRow['section_code']) . ' (' . (string) $secRow['section_code'] . ')';
+        return $partLbl . ' — ' . EvaluationService::officialAreaLabel((string) $secRow['section_code']) . ' (' . (string) $secRow['section_code'] . ')';
     }
 
     /**
@@ -990,25 +1085,31 @@ final class V4TrackerService
      */
     public function recalculateMappedCriteriaForDeliverable(int $deliverableId): array
     {
+        $dStmt = $this->pdo->prepare('SELECT cycle_id FROM v3_deliverables WHERE deliverable_id = ?');
+        $dStmt->execute([$deliverableId]);
+        $cycleId = (int) ($dStmt->fetchColumn() ?: 0);
+
         $pairs = $this->pdo->prepare('SELECT program_code, section_id FROM v4_deliverable_criteria_map WHERE deliverable_id = ?');
         $pairs->execute([$deliverableId]);
-        return $this->recalculateCriteriaPairs($pairs->fetchAll(PDO::FETCH_ASSOC));
+        return $this->recalculateCriteriaPairs($pairs->fetchAll(PDO::FETCH_ASSOC), $cycleId);
     }
 
     /**
      * @param list<array<string, mixed>> $pairs
      * @return array<string, mixed>
      */
-    private function recalculateCriteriaPairs(array $pairs): array
+    private function recalculateCriteriaPairs(array $pairs, int $cycleId = 0): array
     {
+        if ($cycleId <= 0) {
+            $cycleId = (int) ((new CycleService($this->pdo))->getDefaultCycle()['cycle_id']);
+        }
         $delivStmt = $this->pdo->prepare(
-            'SELECT d.v4_status FROM v4_deliverable_criteria_map m INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id WHERE m.program_code = ? AND m.section_id = ? AND d.archived_at IS NULL'
+            'SELECT d.v4_status FROM v4_deliverable_criteria_map m INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id WHERE m.program_code = ? AND m.section_id = ? AND d.cycle_id = ? AND d.archived_at IS NULL'
         );
-        $appStmt = $this->pdo->prepare("SELECT application_id FROM applications WHERE program_code = ?");
         $updRow = $this->pdo->prepare(
-            "INSERT INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated)
-             VALUES (?, ?, ?, 'NONE', 1)
-             ON DUPLICATE KEY UPDATE status = VALUES(status), is_auto_calculated = 1"
+            "INSERT INTO v5_cycle_section_states (cycle_id, program_code, section_id, status, is_auto_calculated, row_version)
+             VALUES (?, ?, ?, ?, 1, 1)
+             ON DUPLICATE KEY UPDATE status = VALUES(status), is_auto_calculated = 1, row_version = row_version + 1"
         );
 
         $seen = [];
@@ -1021,7 +1122,7 @@ final class V4TrackerService
             }
             $seen[$k] = true;
 
-            $delivStmt->execute([$prog, $secId]);
+            $delivStmt->execute([$prog, $secId, $cycleId]);
             $statuses = $delivStmt->fetchAll(PDO::FETCH_COLUMN);
             $allFinal = $statuses !== [] && !in_array('Not Started', $statuses, true) && !in_array('Drafting', $statuses, true) && !in_array('For Review', $statuses, true);
             $anyActive = false;
@@ -1031,15 +1132,20 @@ final class V4TrackerService
                 }
             }
             $newCritStatus = $allFinal ? 'COMPLIED' : ($anyActive ? 'IN_PROGRESS' : 'PENDING');
-            $appStmt->execute([$prog]);
-            foreach ($appStmt->fetchAll(PDO::FETCH_COLUMN) as $appId) {
-                $updRow->execute([(int) $appId, $secId, $newCritStatus]);
-            }
+            $updRow->execute([$cycleId, $prog, $secId, $newCritStatus]);
         }
 
-        $tot = (int) $this->pdo->query('SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL')->fetchColumn();
-        $fin = (int) $this->pdo->query("SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL AND v4_status = 'Finalized'")->fetchColumn();
-        $pts = (float) $this->pdo->query('SELECT COALESCE(SUM(' . self::SQL_POINTS_EXPR . '), 0) FROM v3_deliverables WHERE archived_at IS NULL')->fetchColumn();
+        $totStmt = $this->pdo->prepare('SELECT COUNT(*) FROM v3_deliverables WHERE cycle_id = ? AND archived_at IS NULL');
+        $totStmt->execute([$cycleId]);
+        $tot = (int) $totStmt->fetchColumn();
+
+        $finStmt = $this->pdo->prepare("SELECT COUNT(*) FROM v3_deliverables WHERE cycle_id = ? AND archived_at IS NULL AND v4_status = 'Finalized'");
+        $finStmt->execute([$cycleId]);
+        $fin = (int) $finStmt->fetchColumn();
+
+        $ptsStmt = $this->pdo->prepare('SELECT COALESCE(SUM(' . self::SQL_POINTS_EXPR . '), 0) FROM v3_deliverables WHERE cycle_id = ? AND archived_at IS NULL');
+        $ptsStmt->execute([$cycleId]);
+        $pts = (float) $ptsStmt->fetchColumn();
         return [
             'overall_total' => $tot,
             'overall_finalized' => $fin,
@@ -1075,6 +1181,23 @@ final class V4TrackerService
     public function listActiveOfficers(): array
     {
         return $this->pdo->query('SELECT officer_id, full_name, institutional_title FROM officers WHERE is_active = 1 ORDER BY full_name ASC')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     */
+    private function logAudit(int $actorId, string $eventType, array $detail): void
+    {
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $this->pdo->prepare(
+            'INSERT INTO security_audit_logs (actor_officer_id, event_type, detail_json, ip_address)
+             VALUES (?, ?, ?, ?)'
+        )->execute([
+            $actorId > 0 ? $actorId : null,
+            $eventType,
+            json_encode($detail, JSON_UNESCAPED_SLASHES),
+            $ip,
+        ]);
     }
 
     private function insertComment(int $deliverableId, int $officerId, string $tag, string $body): int

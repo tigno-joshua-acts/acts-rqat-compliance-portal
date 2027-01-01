@@ -60,7 +60,9 @@ final class AuthController
         $password = (string) ($post['password'] ?? '');
         $totpCode = trim((string) ($post['totp_code'] ?? ''));
         $next = (string) ($post['next'] ?? '/');
-        $safeNext = preg_match('#^/(?:$|[^/])#', $next) === 1 ? $next : '/';
+        $safeNext = preg_match('#^/[a-zA-Z0-9/_-]*(\?[^\r\n]*)?$#', $next) === 1 && !str_starts_with($next, '//')
+            ? $next
+            : '/';
 
         // Pre-auth double-submit CSRF check when _login_csrf cookie is present
         $cookieCsrf = (string) ($_COOKIE['rqat_login_csrf'] ?? '');
