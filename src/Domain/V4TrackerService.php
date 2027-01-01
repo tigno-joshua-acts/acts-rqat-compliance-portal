@@ -936,6 +936,43 @@ final class V4TrackerService
         return $this->fetchDeliverable($deliverableId);
     }
 
+    /**
+     * Toggle whether a deliverable is physically filed in a specific program's binder.
+     *
+     * @return array<string, mixed>
+     */
+    public function setBinderCheck(int $deliverableId, string $programCode, bool $inBinder, int $actorId): array
+    {
+        $prog = strtoupper(trim($programCode));
+        if (!in_array($prog, V4EvaluationService::PROGRAMS, true)) {
+            throw new RuntimeException('Program code must be BSCS, BSEMC, or BSIS.', 422);
+        }
+        $this->fetchDeliverable($deliverableId);
+        $this->assertActiveOfficer($actorId, 'Officer');
+
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO v4_binder_checks (deliverable_id, program_code, in_binder, checked_by_officer_id, checked_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                in_binder = VALUES(in_binder),
+                checked_by_officer_id = VALUES(checked_by_officer_id),
+                checked_at = VALUES(checked_at)'
+        );
+        $stmt->execute([
+            $deliverableId,
+            $prog,
+            $inBinder ? 1 : 0,
+            $actorId,
+            $inBinder ? date('Y-m-d H:i:s') : null,
+        ]);
+
+        return [
+            'deliverable_id' => $deliverableId,
+            'program_code' => $prog,
+            'in_binder' => $inBinder,
+        ];
+    }
+
     private function deriveEvalAreaFromSectionId(int $sectionId): string
     {
         $secStmt = $this->pdo->prepare('SELECT part_type, section_code FROM instrument_sections WHERE section_id = ? LIMIT 1');

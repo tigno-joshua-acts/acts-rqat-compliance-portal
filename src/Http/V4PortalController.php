@@ -437,6 +437,7 @@ final class V4PortalController
             . '<div><h1>Per-Program Evaluation Tool Tracker</h1>'
             . '<p class="page-subtitle">Weighted point-system % rollups (Not Started 0 &bull; Drafting 0.25 &bull; For Review 0.5 &bull; Finalized 1.0) with workbench sync.</p></div>'
             . '<div class="header-actions">'
+            . '<a class="btn-acts btn-acts-outline" href="/binder-kit/print?program=' . LayoutView::e((string) $tree['program_code']) . '">Physical Binder Kit</a>'
             . '<a class="btn-acts btn-acts-primary" href="/instrument/print?program=' . LayoutView::e((string) $tree['program_code']) . '">Print / Preview</a>'
             . '</div></div>';
 
@@ -527,7 +528,7 @@ final class V4PortalController
                 if ($linkedRows !== []) {
                     $nestedBody = '';
                     foreach ($linkedRows as $lr) {
-                        $nestedBody .= $this->renderDeliverableRow($lr, $isSteering, true, '', '', true, $sid);
+                        $nestedBody .= $this->renderDeliverableRow($lr, $isSteering, true, '', '', true, $sid, '', (string) $tree['program_code']);
                     }
                     $tbodyHtml .= '<tr class="nested-req-row" id="crit-' . $sid . '" data-part="' . $partSlug . '" hidden>'
                         . '<td colspan="6"><div class="nested-req-wrap"><div class="nested-req-head">'
@@ -699,7 +700,7 @@ final class V4PortalController
             $expandBtn = '<button type="button" class="crit-expand-btn" data-crit-expand="deliv-ctx-' . $did . '" aria-expanded="false">'
                 . '&#9656; Findings (' . $totF . ') &middot; Notes (' . $dNoteC . ')</button>';
 
-            $taskRows .= $this->renderDeliverableRow($t, (bool) $wb['is_steering'], true, '', '', true, (int) $crit['section_id'], $expandBtn);
+            $taskRows .= $this->renderDeliverableRow($t, (bool) $wb['is_steering'], true, '', '', true, (int) $crit['section_id'], $expandBtn, (string) $wb['program_code']);
 
             $tCode = (string) ($t['doc_code'] ?: $t['item_code']);
             $inlineComposer = '<form class="comment-form comment-form-v4 mt-sm" data-api-form="/api/tracker/comment">'
@@ -1039,6 +1040,258 @@ final class V4PortalController
     }
 
     /**
+     * Physical Printing Toolkit: Binder Covers, Master TOC, Per-Criterion Title & TOC Pages, Spine Labels, and Divider Tabs.
+     *
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $query
+     */
+    public function renderBinderToolkit(array $session, array $query): string
+    {
+        $prog = strtoupper(trim((string) ($query['program'] ?? 'BSCS')));
+        if (!in_array($prog, V4EvaluationService::PROGRAMS, true)) {
+            $prog = 'BSCS';
+        }
+        $part = strtoupper(trim((string) ($query['part'] ?? 'PART_I')));
+        if (!in_array($part, ['PART_I', 'PART_II'], true)) {
+            $part = 'PART_I';
+        }
+        $binderFilter = strtolower(trim((string) ($query['binder_filter'] ?? 'all')));
+        if (!in_array($binderFilter, ['all', 'missing', 'in_binder'], true)) {
+            $binderFilter = 'all';
+        }
+
+        $eval = new V4EvaluationService($this->pdo);
+        $tree = $eval->getProgramEvaluationTree($prog);
+        $delivsBySec = $tree['deliverables_by_section'] ?? [];
+        $partData = $tree['parts'][$part] ?? ['label' => ($part === 'PART_I' ? 'Part I: General Requirements' : 'Part II: Program Requirements'), 'rows' => []];
+        $partLabel = $part === 'PART_I' ? 'Part I: General Requirements' : 'Part II: Program Requirements';
+        $volLabel = $part === 'PART_I' ? 'Binder Vol. I — Institutional & General Requirements' : 'Binder Vol. II — ' . $prog . ' Program Requirements';
+        $progTitles = [
+            'BSCS' => 'Bachelor of Science in Computer Science (BSCS)',
+            'BSEMC' => 'Bachelor of Science in Entertainment and Multimedia Computing (BSEMC)',
+            'BSIS' => 'Bachelor of Science in Information Systems (BSIS)',
+        ];
+        $progTitle = $progTitles[$prog] ?? $prog;
+
+        $sections = [];
+        $totalItems = 0;
+        $inBinderCount = 0;
+        $tabNum = 1;
+        foreach ($partData['rows'] as $row) {
+            $sid = (int) $row['section_id'];
+            $allItems = $delivsBySec[$sid] ?? [];
+            $secTotal = count($allItems);
+            $secInBinder = count(array_filter($allItems, static fn (array $d): bool => !empty($d['in_binder'])));
+            $totalItems += $secTotal;
+            $inBinderCount += $secInBinder;
+
+            $filtered = array_values(array_filter($allItems, static function (array $d) use ($binderFilter): bool {
+                $ib = !empty($d['in_binder']);
+                if ($binderFilter === 'missing') {
+                    return !$ib;
+                }
+                if ($binderFilter === 'in_binder') {
+                    return $ib;
+                }
+                return true;
+            }));
+
+            $sections[] = [
+                'tab_num' => $tabNum++,
+                'section_id' => $sid,
+                'section_code' => (string) $row['section_code'],
+                'area_label' => V4EvaluationService::officialAreaLabel((string) $row['section_code']),
+                'title' => (string) $row['title'],
+                'governing_basis' => (string) ($row['governing_basis'] ?? ''),
+                'total_count' => $secTotal,
+                'in_binder_count' => $secInBinder,
+                'items' => $filtered,
+            ];
+        }
+
+        $progBtns = '';
+        foreach (V4EvaluationService::PROGRAMS as $p) {
+            $cls = $p === $prog ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
+            $progBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $p . '&amp;part=' . $part . '&amp;binder_filter=' . $binderFilter . '">' . $p . '</a>';
+        }
+        $partBtns = '';
+        foreach (['PART_I' => 'Part I Binder', 'PART_II' => 'Part II Binder'] as $pk => $pLbl) {
+            $cls = $pk === $part ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
+            $partBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $prog . '&amp;part=' . $pk . '&amp;binder_filter=' . $binderFilter . '">' . $pLbl . '</a>';
+        }
+        $filterBtns = '';
+        foreach (['all' => 'All Items', 'missing' => 'Missing Only', 'in_binder' => 'In Binder Only'] as $fk => $fLbl) {
+            $cls = $fk === $binderFilter ? 'btn-acts btn-acts-primary btn-acts-sm' : 'btn-acts btn-acts-outline btn-acts-sm';
+            $filterBtns .= '<a class="' . $cls . '" href="/binder-kit/print?program=' . $prog . '&amp;part=' . $part . '&amp;binder_filter=' . $fk . '">' . $fLbl . '</a>';
+        }
+
+        $layoutControls = $this->renderPrintLayoutControls('folio', 'portrait', [
+            ['attr' => 'data-print-toggle="cover"', 'label' => 'Include Binder Cover', 'checked' => true],
+            ['attr' => 'data-print-toggle="toc"', 'label' => 'Include Master Binder TOC', 'checked' => true],
+            ['attr' => 'data-print-toggle="sections"', 'label' => 'Include Section Title &amp; TOC Pages', 'checked' => true],
+            ['attr' => 'data-print-toggle="spines"', 'label' => 'Include Spine Labels (2&quot; &amp; 3&quot;)', 'checked' => true],
+            ['attr' => 'data-print-toggle="tabs"', 'label' => 'Include Divider Tab Strips', 'checked' => true],
+            ['attr' => 'data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
+            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
+            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Tags', 'checked' => true],
+        ]);
+
+        $toolbar = '<div class="print-toolbar">'
+            . '<div class="print-toolbar-left">'
+            . '<a class="btn-acts btn-acts-outline btn-acts-sm" href="/evaluation-tool?program=' . $prog . '">&larr; Back to Evaluation Tool</a>'
+            . '<span class="print-toolbar-label">Program:</span><div class="print-prog-switch">' . $progBtns . '</div>'
+            . '<span class="print-toolbar-label">Binder:</span><div class="print-prog-switch">' . $partBtns . '</div>'
+            . '<span class="print-toolbar-label">Show:</span><div class="print-prog-switch">' . $filterBtns . '</div>'
+            . '</div>'
+            . '<div class="print-toolbar-right">'
+            . $layoutControls
+            . '<span class="print-hint-pill" data-print-layout-badge>Folio (8.5&quot; x 13&quot;) &bull; Portrait</span>'
+            . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
+            . '</div></div>';
+
+        $binderPct = $totalItems > 0 ? round(($inBinderCount / $totalItems) * 100, 1) : 0.0;
+        $coverPage = '<section class="binder-cover-page">'
+            . '<div class="binder-cover-frame">'
+            . '<div class="binder-cover-top">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-cover-seal">'
+            . '<div class="ched-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</div>'
+            . '<div class="ched-addr">CHED-RQAT Compliance &amp; Accreditation Physical Evidence Archive</div>'
+            . '</div>'
+            . '<div class="binder-cover-center">'
+            . '<div class="binder-pill-tag">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II') . '</div>'
+            . '<h1 class="binder-cover-title">' . LayoutView::e($partLabel) . '</h1>'
+            . '<div class="binder-cover-prog">' . LayoutView::e($progTitle) . '</div>'
+            . '<div class="binder-cover-sub">' . LayoutView::e($volLabel) . '</div>'
+            . '<div class="binder-cover-stats">'
+            . '<div class="binder-stat-box"><span>Total Sections</span><strong>' . count($sections) . '</strong></div>'
+            . '<div class="binder-stat-box"><span>Total Exhibits</span><strong>' . $totalItems . '</strong></div>'
+            . '<div class="binder-stat-box"><span>In Binder</span><strong>' . $inBinderCount . ' / ' . $totalItems . ' (' . $binderPct . '%)</strong></div>'
+            . '</div>'
+            . '</div>'
+            . '<div class="binder-cover-footer">'
+            . '<div><strong>Prepared / Verified By:</strong> ___________________________</div>'
+            . '<div><strong>Date Assembled:</strong> ___________________</div>'
+            . '</div></div></section>';
+
+        $masterRows = '';
+        foreach ($sections as $sec) {
+            $allFiled = $sec['total_count'] > 0 && $sec['in_binder_count'] >= $sec['total_count'];
+            $boxMark = $allFiled ? '&#9745;' : '&#9744;';
+            $masterRows .= '<tr>'
+                . '<td class="num-cell"><strong>Tab ' . $sec['tab_num'] . '</strong></td>'
+                . '<td><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
+                . '<td><strong>' . LayoutView::e($sec['area_label']) . '</strong> &mdash; ' . LayoutView::e($sec['title']) . '</td>'
+                . '<td class="num-cell">' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</td>'
+                . '<td class="num-cell binder-check-cell">' . $boxMark . '</td>'
+                . '</tr>';
+        }
+        $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
+            . '<div class="binder-sec-header">'
+            . '<div><strong>ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</strong><div class="muted-sm">' . LayoutView::e($prog . ' — ' . $partLabel) . '</div></div>'
+            . '<span class="binder-tab-badge">MASTER TOC</span>'
+            . '</div>'
+            . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
+            . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
+            . '<table class="ched-eval-table mt-sm"><thead><tr>'
+            . '<th style="width:68px">Tab</th><th style="width:120px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th style="width:82px">Filed</th><th style="width:66px">In Binder</th>'
+            . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
+            . '</section>';
+
+        $sectionPages = '';
+        $tabStripsHtml = '';
+        foreach ($sections as $sec) {
+            $tabStripsHtml .= '<div class="binder-tab-cut">'
+                . '<div class="binder-tab-num">TAB ' . $sec['tab_num'] . ' &bull; ' . LayoutView::e($prog) . '</div>'
+                . '<div class="binder-tab-title">' . LayoutView::e($sec['area_label']) . '</div>'
+                . '<div class="binder-tab-sub">' . LayoutView::e($sec['section_code']) . '</div>'
+                . '</div>';
+
+            if ($binderFilter !== 'all' && $sec['items'] === []) {
+                continue;
+            }
+            $itemRows = '';
+            $seq = 1;
+            foreach ($sec['items'] as $item) {
+                $ib = !empty($item['in_binder']);
+                $chkGlyph = $ib ? '&#9745; YES' : '&#9744; NO';
+                $code = LayoutView::e((string) ($item['doc_code'] ?: $item['item_code'] ?? ''));
+                $title = LayoutView::e((string) ($item['required_artifact'] ?? ''));
+                $desc = trim((string) ($item['requirement_description'] ?? ''));
+                $url = trim((string) ($item['finalized_url'] ?: $item['for_review_url'] ?: ''));
+                $status = LayoutView::e((string) ($item['v4_status'] ?? 'Not Started'));
+                $pic = LayoutView::e((string) ($item['lead_name'] ?? ''));
+                $itemRows .= '<tr>'
+                    . '<td class="num-cell">' . $seq++ . '</td>'
+                    . '<td class="num-cell binder-check-cell">' . $chkGlyph . '</td>'
+                    . '<td><span class="mono-code">' . $code . '</span></td>'
+                    . '<td><strong>' . $title . '</strong>'
+                    . ($desc !== '' ? '<div class="pchk-req-desc muted-sm">' . LayoutView::e($desc) . '</div>' : '')
+                    . ($url !== '' ? '<div><a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">' . LayoutView::e($url) . '</a></div>' : '')
+                    . '</td>'
+                    . '<td>' . $pic . '</td>'
+                    . '<td class="ched-status-tag">' . $status . '</td>'
+                    . '</tr>';
+            }
+            if ($itemRows === '') {
+                $itemRows = '<tr><td colspan="6" class="muted-sm">No requirements mapped to this criterion yet.</td></tr>';
+            }
+
+            $sectionPages .= '<section class="binder-section-page binder-page-break">'
+                . '<div class="binder-sec-header">'
+                . '<div><div class="muted-sm">' . LayoutView::e($prog . ' &bull; ' . $partLabel . ' &bull; ' . $sec['area_label']) . '</div>'
+                . '<h2 class="binder-sec-title">' . LayoutView::e($sec['title']) . '</h2></div>'
+                . '<span class="binder-tab-badge">TAB ' . $sec['tab_num'] . '</span>'
+                . '</div>'
+                . ($sec['governing_basis'] !== '' ? '<div class="muted-sm mb-sm"><strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
+                . '<div class="binder-sec-meta-bar">'
+                . '<span>Section Code: <strong>' . LayoutView::e($sec['section_code']) . '</strong></span>'
+                . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
+                . '</div>'
+                . '<table class="ched-eval-table mt-sm"><thead><tr>'
+                . '<th style="width:36px">#</th><th style="width:68px">In Binder</th><th style="width:96px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th style="width:120px">Lead PIC</th><th class="ched-status-tag" style="width:82px">Status</th>'
+                . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
+                . '</section>';
+        }
+
+        $spinesPage = '<section class="binder-spines-page binder-page-break">'
+            . '<h2 class="binder-toc-heading">Binder Spine Labels (2-Inch &amp; 3-Inch Cut-Outs)</h2>'
+            . '<p class="muted-sm">Print and trim along the dashed border to insert into the clear spine pocket of your 2-inch or 3-inch ring binder.</p>'
+            . '<div class="binder-spines-grid">'
+            . '<div class="binder-spine-box is-2in">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
+            . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
+            . '<div class="binder-spine-part">' . LayoutView::e($part === 'PART_I' ? 'PART I: GENERAL' : 'PART II: PROGRAM') . '</div>'
+            . '<div class="binder-spine-sub">2&quot; Spine &bull; AY 2026-2027</div>'
+            . '</div>'
+            . '<div class="binder-spine-box is-3in">'
+            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
+            . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
+            . '<div class="binder-spine-part">' . LayoutView::e($partLabel) . '</div>'
+            . '<div class="binder-spine-sub">CHED-RQAT Compliance Archive &bull; 3&quot; Spine &bull; AY 2026-2027</div>'
+            . '</div>'
+            . '</div></section>';
+
+        $tabsPage = '<section class="binder-tabs-page binder-page-break">'
+            . '<h2 class="binder-toc-heading">Divider Tab Strips (Small Printable Tab Titles)</h2>'
+            . '<p class="muted-sm">Cut along the dashed borders and fold/insert into standard plastic divider tabs in order (Tab 1 to Tab ' . count($sections) . ').</p>'
+            . '<div class="binder-tabs-grid">' . $tabStripsHtml . '</div>'
+            . '</section>';
+
+        $sheet = '<div class="ched-print-wrap">'
+            . $toolbar
+            . '<div class="print-stage">'
+            . '<div class="ched-print-sheet binder-kit-sheet is-paper-folio is-orient-portrait" id="binder-kit-sheet" data-default-paper="folio" data-default-orientation="portrait">'
+            . $coverPage
+            . $masterTocPage
+            . $sectionPages
+            . $spinesPage
+            . $tabsPage
+            . '</div></div></div>';
+
+        return LayoutView::render('Physical Printing Toolkit — ' . $prog . ' (' . $part . ')', $sheet, $session);
+    }
+
+    /**
      * Printable Per-Person Compliance Directive & Granular Checklist (ACTS-RQAT-FM-001).
      *
      * @param array<string, mixed> $session
@@ -1368,6 +1621,7 @@ final class V4PortalController
                 '/api/tracker/archive' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->archiveDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
                 '/api/tracker/restore' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->restoreDeliverable((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
                 '/api/tracker/edit-structure' => ['status' => 200, 'json' => ['ok' => true, 'deliverable' => $tracker->editDeliverableStructure((int) ($input['deliverable_id'] ?? 0), $oid, $roles, $input)]],
+                '/api/tracker/binder-check' => ['status' => 200, 'json' => ['ok' => true] + $tracker->setBinderCheck((int) ($input['deliverable_id'] ?? 0), (string) ($input['program_code'] ?? ''), !empty($input['in_binder']), $oid)],
                 '/api/tracker/comment' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->addComment((int) ($input['deliverable_id'] ?? 0), $oid, (string) ($input['tag'] ?? 'Progress Note'), (string) ($input['body'] ?? ''), $roles)]],
                 '/api/tracker/comment/resolve' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->resolveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'resolve'), (string) ($input['resolution_note'] ?? ''))]],
                 '/api/tracker/comment/archive' => ['status' => 200, 'json' => ['ok' => true, 'comment' => $tracker->archiveComment((int) ($input['comment_id'] ?? 0), $oid, $roles, (string) ($input['action'] ?? 'archive'))]],
@@ -1481,7 +1735,7 @@ final class V4PortalController
     /**
      * @param array<string, mixed> $r
      */
-    private function renderDeliverableRow(array $r, bool $isSteering, bool $showResolve = false, string $partSlug = '', string $areaSlug = '', bool $allowCuration = false, int $contextSectionId = 0, string $extraActionsHtml = ''): string
+    private function renderDeliverableRow(array $r, bool $isSteering, bool $showResolve = false, string $partSlug = '', string $areaSlug = '', bool $allowCuration = false, int $contextSectionId = 0, string $extraActionsHtml = '', string $binderProgram = ''): string
     {
         $did = (int) $r['deliverable_id'];
         $isExec = (string) ($r['task_type'] ?? 'DOCUMENT') === 'EXECUTION';
@@ -1504,6 +1758,12 @@ final class V4PortalController
             $revLink = !empty($r['for_review_url']) ? '<a class="url-chip" href="' . LayoutView::e((string) $r['for_review_url']) . '" target="_blank" rel="noopener">Working Folder</a>' : '<span class="badge-acts badge-neutral">No Working Folder</span>';
             $finLink = !empty($r['finalized_url']) ? '<a class="url-chip is-pdf" href="' . LayoutView::e((string) $r['finalized_url']) . '" target="_blank" rel="noopener">Final PDF</a>' : '<span class="badge-acts badge-neutral">Final PDF pending</span>';
             $linksHtml = '<div class="col-stack-xs">' . $revLink . $finLink . '</div>';
+        }
+        if ($binderProgram !== '') {
+            $inBinder = !empty($r['in_binder']);
+            $bCls = $inBinder ? 'btn-acts btn-acts-success btn-acts-sm binder-toggle-btn is-in-binder' : 'btn-acts btn-acts-outline btn-acts-sm binder-toggle-btn';
+            $bLbl = $inBinder ? '&#10003; In ' . LayoutView::e($binderProgram) . ' Binder' : '&#9744; Not in ' . LayoutView::e($binderProgram) . ' Binder';
+            $linksHtml .= '<div class="mt-xs"><button type="button" class="' . $bCls . '" data-binder-check="1" data-deliverable-id="' . $did . '" data-program="' . LayoutView::e($binderProgram) . '" data-in-binder="' . ($inBinder ? '1' : '0') . '" aria-pressed="' . ($inBinder ? 'true' : 'false') . '">' . $bLbl . '</button></div>';
         }
 
         $reqBadge = '';
