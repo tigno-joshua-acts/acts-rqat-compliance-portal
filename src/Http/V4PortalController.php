@@ -1701,6 +1701,7 @@ final class V4PortalController
                 . ($secGroups['PART_II'] !== '' ? '<optgroup label="Part II: Program Requirements">' . $secGroups['PART_II'] . '</optgroup>' : '');
             $groupedSecOptsMulti = ($secGroupsPlain['PART_I'] !== '' ? '<optgroup label="Part I: General Requirements">' . $secGroupsPlain['PART_I'] . '</optgroup>' : '')
                 . ($secGroupsPlain['PART_II'] !== '' ? '<optgroup label="Part II: Program Requirements">' . $secGroupsPlain['PART_II'] . '</optgroup>' : '');
+            $groupedSecOptsPlain = '<option value="">— Select Part &rarr; Area &rarr; Criterion —</option>' . $groupedSecOptsMulti;
 
             $addModal = $this->wrapWizardModal(
                 'modal-add-task',
@@ -1728,10 +1729,11 @@ final class V4PortalController
                 'modal-edit-structure',
                 'Edit & Remap Requirement',
                 'CHED Instrument Structure Curation',
-                'Update the program scope, code, Lead PIC, due date, or mapped CHED Part/Area criteria. Use Ctrl/Cmd+Click to map across multiple criteria.',
+                'Select the primary CHED Part, Area, and Criterion, update title, description, PIC, or due date, and optionally expand multi-criteria mapping below.',
                 '/api/tracker/edit-structure',
                 '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<input type="hidden" name="deliverable_id" id="str-id"><input type="hidden" name="row_version" id="str-ver">'
+                . '<label class="modal-label">Part &rarr; Area &rarr; Criterion<select name="section_id" id="str-primary-sec" class="form-select form-select-sm">' . $groupedSecOptsPlain . '</select></label>'
                 . '<div class="wizard-modal-grid">'
                 . '<label class="modal-label">Program<select name="program_scope" id="str-prog" class="form-select form-select-sm"><option value="BSCS">BSCS</option><option value="BSEMC">BSEMC</option><option value="BSIS">BSIS</option><option value="ALL">All Programs</option></select></label>'
                 . '<label class="modal-label">Task Type<select name="task_type" id="str-type" class="form-select form-select-sm"><option value="DOCUMENT">Document (DOC)</option><option value="EXECUTION">Admin Task (TSK)</option></select></label>'
@@ -1748,7 +1750,9 @@ final class V4PortalController
                 . '<label class="modal-label">Required Artifact / Title<textarea name="required_artifact" id="str-art" rows="2" class="form-control form-control-sm" required></textarea></label>'
                 . '<label class="modal-label">Description<textarea name="requirement_description" id="str-desc" rows="3" class="form-control form-control-sm" placeholder="Exact exhibit, policy, or evidence criteria..."></textarea></label>'
                 . '<label class="modal-label">Finding / Observation Summary<textarea name="finding_summary" id="str-find" rows="2" class="form-control form-control-sm"></textarea></label>'
-                . '<label class="modal-label">Mapped Part &rarr; Area &rarr; Criteria (Ctrl/Cmd+Click to select)<select name="section_ids[]" id="str-secs" multiple size="6" class="form-select form-select-sm">' . $groupedSecOptsMulti . '</select></label>',
+                . '<details class="mt-xs"><summary class="muted-sm">Additional Mapped Criteria (optional multi-mapping)</summary>'
+                . '<label class="modal-label mt-xs">Mapped Part &rarr; Area &rarr; Criteria (Ctrl/Cmd+Click to select)<select name="section_ids[]" id="str-secs" multiple size="5" class="form-select form-select-sm">' . $groupedSecOptsMulti . '</select></label>'
+                . '</details>',
                 'Save Structure Changes'
             ) . $this->wrapWizardModal(
                 'modal-archive-deliverable',

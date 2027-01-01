@@ -849,9 +849,15 @@ final class V4TrackerService
             throw new RuntimeException('Required artifact / title cannot be empty.', 422);
         }
         $secIds = [];
+        $hasMappingPayload = array_key_exists('section_ids', $payload) || array_key_exists('section_id', $payload);
         if (array_key_exists('section_ids', $payload) && is_array($payload['section_ids'])) {
-            $secIds = array_values(array_unique(array_filter(array_map('intval', $payload['section_ids']), static fn(int $id): bool => $id > 0)));
+            $secIds = array_map('intval', $payload['section_ids']);
         }
+        $primarySecId = (int) ($payload['section_id'] ?? 0);
+        if ($primarySecId > 0) {
+            array_unshift($secIds, $primarySecId);
+        }
+        $secIds = array_values(array_unique(array_filter($secIds, static fn(int $id): bool => $id > 0)));
         $evalArea = substr(trim((string) ($payload['eval_area'] ?? $cur['eval_area'])), 0, 255);
         if ($evalArea === '' && $secIds !== []) {
             $evalArea = substr($this->deriveEvalAreaFromSectionId($secIds[0]), 0, 255);
@@ -905,7 +911,7 @@ final class V4TrackerService
             }
 
             $allPairs = $oldPairs;
-            if (array_key_exists('section_ids', $payload) && is_array($payload['section_ids'])) {
+            if ($hasMappingPayload) {
                 $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?')->execute([$deliverableId]);
                 $mapProgs = $programScope === 'ALL' ? ['BSCS', 'BSEMC', 'BSIS'] : [$programScope];
                 $insMap = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)');

@@ -108,6 +108,7 @@ return [
         TestAssert::assertContains('<optgroup label="Part II: Program Requirements">', $trkHtml, 'Add/Edit Requirement modals must group Part II sections');
         $strSecsPos = strpos($trkHtml, 'id="str-secs"');
         TestAssert::assertTrue($strSecsPos !== false, 'Edit Requirement modal must include str-secs');
+        TestAssert::assertContains('id="str-primary-sec"', $trkHtml, 'Edit Requirement modal must include primary Part->Area->Criterion dropdown');
         $strSecsSnippet = substr($trkHtml, (int) $strSecsPos, 500);
         TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $strSecsSnippet, 'str-secs must group Part I sections');
         TestAssert::assertContains('data-edit-structure=', $trkHtml, 'Steering Committee must see Edit / Remap button in Per-Person Tracker');

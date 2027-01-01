@@ -413,11 +413,15 @@ document.addEventListener('click', (event) => {
       strDesc.value = row.requirement_description || '';
     }
     document.getElementById('str-find').value = row.finding_summary || '';
+    const mapped = Array.isArray(row.mapped_section_ids) && row.mapped_section_ids.length > 0
+      ? row.mapped_section_ids.map(String)
+      : (row.section_id ? [String(row.section_id)] : []);
+    const primarySel = document.getElementById('str-primary-sec');
+    if (primarySel) {
+      primarySel.value = (row.section_id && Number(row.section_id) > 0) ? String(row.section_id) : (mapped[0] || '');
+    }
     const secSel = document.getElementById('str-secs');
     if (secSel) {
-      const mapped = Array.isArray(row.mapped_section_ids) && row.mapped_section_ids.length > 0
-        ? row.mapped_section_ids.map(String)
-        : (row.section_id ? [String(row.section_id)] : []);
       Array.from(secSel.options).forEach((opt) => {
         opt.selected = mapped.includes(opt.value);
       });
@@ -609,6 +613,29 @@ document.addEventListener('click', (event) => {
   }
 });
 
+document.getElementById('str-primary-sec')?.addEventListener('change', (ev) => {
+  const sel = ev.target;
+  const val = sel.value;
+  if (!val) return;
+  const opt = sel.selectedOptions[0];
+  const secSel = document.getElementById('str-secs');
+  if (secSel) {
+    const selectedVals = Array.from(secSel.selectedOptions).map((o) => o.value);
+    if (selectedVals.length <= 1) {
+      Array.from(secSel.options).forEach((o) => { o.selected = o.value === val; });
+    } else {
+      Array.from(secSel.options).forEach((o) => { if (o.value === val) o.selected = true; });
+    }
+  }
+  const areaInp = document.getElementById('str-area');
+  if (areaInp && opt) {
+    const grpLbl = opt.parentElement?.getAttribute('label') || '';
+    const partLbl = grpLbl.startsWith('Part I:') ? 'Part I' : 'Part II';
+    const areaPart = opt.textContent.split(' — ')[0].trim();
+    if (areaPart) areaInp.value = `${partLbl} — ${areaPart}`;
+  }
+});
+
 document.getElementById('upd-review-btn')?.addEventListener('click', () => {
   const modal = document.getElementById('modal-update-task');
   const nextStatus = document.getElementById('upd-target-status').value;
@@ -710,6 +737,12 @@ document.addEventListener('submit', async (e) => {
   if (fd.has('section_ids[]')) {
     body.section_ids = fd.getAll('section_ids[]').map(Number).filter((n) => n > 0);
     delete body['section_ids[]'];
+  }
+  if (body.section_id && Number(body.section_id) > 0 && Array.isArray(body.section_ids)) {
+    const pid = Number(body.section_id);
+    if (!body.section_ids.includes(pid)) {
+      body.section_ids.unshift(pid);
+    }
   }
   try {
     const res = await fetch(form.getAttribute('data-api-form'), {
