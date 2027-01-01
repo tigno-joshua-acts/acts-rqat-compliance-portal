@@ -110,6 +110,14 @@ return [
         TestAssert::assertTrue($strSecsPos !== false, 'Edit Requirement modal must include str-secs');
         $strSecsSnippet = substr($trkHtml, (int) $strSecsPos, 500);
         TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $strSecsSnippet, 'str-secs must group Part I sections');
+        TestAssert::assertContains('data-edit-structure=', $trkHtml, 'Steering Committee must see Edit / Remap button in Per-Person Tracker');
+        $picTrkHtml = $ctrl->showTracker([
+            'officer_id' => $chairId,
+            'full_name' => 'Regular PIC',
+            'roles' => ['PIC'],
+            'csrf_token' => 'test-csrf',
+        ], []);
+        TestAssert::assertFalse(str_contains($picTrkHtml, 'data-edit-structure='), 'Regular PIC must not see Edit / Remap button in Per-Person Tracker');
         $did = (int) $created['deliverable_id'];
 
         // Stale row_version must throw 409

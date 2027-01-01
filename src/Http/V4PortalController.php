@@ -356,7 +356,7 @@ final class V4PortalController
                     . '</div></div></td></tr>';
 
                 foreach ($area['items'] as $r) {
-                    $tbodyHtml .= $this->renderDeliverableRow($r, (bool) $data['is_steering'], false, $partSlug, $areaSlug);
+                    $tbodyHtml .= $this->renderDeliverableRow($r, (bool) $data['is_steering'], false, $partSlug, $areaSlug, true);
                 }
             }
         }
