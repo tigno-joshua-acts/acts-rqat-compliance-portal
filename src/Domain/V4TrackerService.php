@@ -743,7 +743,7 @@ final class V4TrackerService
     public function topPriorityTasks(int $officerId, int $limit = 3): array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT deliverable_id, doc_code, item_code, task_type, v4_status, required_artifact, target_gate_date
+            "SELECT deliverable_id, row_version, lead_officer_id, doc_code, item_code, task_type, v4_status, required_artifact, target_gate_date, for_review_url, finalized_url, completion_note
              FROM v3_deliverables
              WHERE (lead_officer_id = ? OR co_owner_officer_id = ?) AND archived_at IS NULL AND v4_status <> 'Finalized'
              ORDER BY target_gate_date ASC, FIELD(v4_status, 'For Review', 'Drafting', 'Not Started'), deliverable_id ASC
