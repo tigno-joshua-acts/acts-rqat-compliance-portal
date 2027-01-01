@@ -82,6 +82,10 @@ return [
         TestAssert::assertContains('Official Record QR Code', $printHtml, 'Must render inline SVG QR code for official record link');
         TestAssert::assertFalse(str_contains($printHtml, 'style="width:24px"'), 'Binder tables must use data-driven percentage widths rather than hardcoded px widths');
         TestAssert::assertTrue((bool) preg_match('/<th[^>]*style="width:\d+(\.\d+)?%"/', $printHtml), 'Binder tables must apply computed percentage column widths');
+        TestAssert::assertContains('data-binder-primary-col', $printHtml, 'Primary narrative/criterion columns must be marked data-binder-primary-col');
+        if (preg_match('/data-binder-primary-col[^>]*style="width:(\d+(?:\.\d+)?)%"/', $printHtml, $m)) {
+            TestAssert::assertTrue((float) $m[1] >= 60.0, 'Master TOC Part -> Area -> Criterion column must get >= 60% width, got ' . $m[1] . '%');
+        }
 
         $missingHtml = $ctrl->renderBinderToolkit($session, ['program' => 'BSCS', 'part' => 'PART_I', 'binder_filter' => 'missing']);
         TestAssert::assertFalse(str_contains($missingHtml, 'Binder Kit Multi-Program Exhibit'), 'Missing filter must exclude items already in BSCS binder');
