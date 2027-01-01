@@ -111,6 +111,21 @@ return [
         $dashData = $dash->getDashboardData($pic1, ['PIC']);
         TestAssert::assertTrue($dashData['overall_total'] >= 140, 'Dashboard total includes seeded deliverables');
         TestAssert::assertTrue(isset($dashData['programs']['BSCS'], $dashData['programs']['BSEMC'], $dashData['programs']['BSIS']), 'Dashboard includes all 3 programs');
+        TestAssert::assertTrue(isset($dashData['gate_sla']['stale_review_48h']), 'Dashboard data must include Gate SLA metrics');
+        TestAssert::assertTrue(isset($dashData['per_person'][0]['overdue_jan9']), 'Per-person metrics must include overdue_jan9');
+
+        $steerData = $dash->getDashboardData($pic1, ['CHAIRPERSON']);
+        TestAssert::assertTrue(isset($steerData['steering_kpis'], $steerData['steering_activity']), 'Steering dashboard data must include steering_kpis and steering_activity');
+
+        $ctrl = new \App\Http\V4PortalController($pdo);
+        $picDashHtml = $ctrl->showDashboard(['officer_id' => $pic1, 'full_name' => 'PIC User', 'roles' => ['PIC'], 'csrf_token' => 't']);
+        TestAssert::assertContains('data-dash-mode-tab="execution"', $picDashHtml, 'PIC dashboard must include Execution mode tab');
+        TestAssert::assertContains('data-dash-mode-tab="programs"', $picDashHtml, 'PIC dashboard must include Program Readiness mode tab');
+        TestAssert::assertFalse(str_contains($picDashHtml, 'data-dash-mode-tab="steering"'), 'PIC dashboard must not expose Steering Review & Audit tab');
+
+        $steerDashHtml = $ctrl->showDashboard(['officer_id' => $pic1, 'full_name' => 'Chair User', 'roles' => ['CHAIRPERSON'], 'csrf_token' => 't']);
+        TestAssert::assertContains('data-dash-mode-tab="steering"', $steerDashHtml, 'Steering dashboard must include Steering Review & Audit mode tab');
+        TestAssert::assertContains('Gate SLA', $steerDashHtml, 'Steering dashboard must include Gate SLA highlights');
 
         $trkData = $tracker->listForTracker($pic1, ['CHAIRPERSON'], ['officer_id' => 0]);
         foreach (array_keys($trkData['parts']['PART_I']['areas']) as $areaCode) {

@@ -747,6 +747,16 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
 .bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1rem; align-items: start; }
 
 .insights-feed { display: flex; flex-direction: column; gap: 0.65rem; }
+.insights-controls { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
+.insights-author-select { max-width: 190px; }
+.dash-mode-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.85rem 0 1rem; border-bottom: 2px solid var(--border); padding-bottom: 0.5rem; }
+.dash-mode-tab {
+  appearance: none; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
+  padding: 0.48rem 0.9rem; font-size: 0.84rem; font-weight: 700; color: #334155; cursor: pointer;
+}
+.dash-mode-tab:hover { background: #eff6ff; border-color: #93c5fd; color: #1e3a8a; }
+.dash-mode-tab.is-active { background: var(--acts-navy, #0b2e59); border-color: var(--acts-navy, #0b2e59); color: #ffffff; }
+.dash-mode-panel[hidden] { display: none !important; }
 
 .insight-item {
   background: var(--surface-subtle);

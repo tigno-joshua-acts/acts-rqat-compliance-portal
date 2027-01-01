@@ -52,12 +52,15 @@ final class V4DashboardService
             ];
         }
 
-        // Dynamic Per-Person completion grouped by active Lead PIC
+        // Dynamic Per-Person completion grouped by active Lead PIC (+ Co-PIC & Jan 9 gate risk)
         $perPerson = $this->pdo->query(
             "SELECT o.officer_id, o.full_name,
                     COUNT(*) AS total_items,
                     SUM(CASE WHEN d.v4_status = 'Finalized' THEN 1 ELSE 0 END) AS finalized_items,
                     SUM(CASE WHEN d.v4_status = 'For Review' THEN 1 ELSE 0 END) AS review_items,
+                    SUM(CASE WHEN d.v4_status = 'Drafting' THEN 1 ELSE 0 END) AS drafting_items,
+                    SUM(CASE WHEN d.v4_status <> 'Finalized' AND d.target_gate_date <= '2027-01-09' THEN 1 ELSE 0 END) AS overdue_jan9,
+                    (SELECT COUNT(*) FROM v3_deliverables dc WHERE dc.archived_at IS NULL AND dc.co_owner_officer_id = o.officer_id) AS co_owned_items,
                     SUM(CASE d.v4_status WHEN 'Finalized' THEN 1.00 WHEN 'For Review' THEN 0.50 WHEN 'Drafting' THEN 0.25 ELSE 0.00 END) AS earned_points
              FROM v3_deliverables d
              INNER JOIN officers o ON o.officer_id = d.lead_officer_id
@@ -84,9 +87,66 @@ final class V4DashboardService
             "SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL AND v4_status <> 'Finalized' AND target_gate_date <= '2027-01-09'"
         )->fetchColumn();
 
+        $staleReview48h = (int) $this->pdo->query(
+            "SELECT COUNT(*) FROM v3_deliverables WHERE archived_at IS NULL AND v4_status = 'For Review' AND TIMESTAMPDIFF(HOUR, portal_updated_at, NOW()) >= 48"
+        )->fetchColumn();
+        $staleReviewRows = $this->pdo->query(
+            "SELECT d.deliverable_id, d.doc_code, d.item_code, d.required_artifact, d.portal_updated_at,
+                    TIMESTAMPDIFF(HOUR, d.portal_updated_at, NOW()) AS hours_waiting,
+                    o.full_name AS lead_name,
+                    (SELECT m.program_code FROM v4_deliverable_criteria_map m WHERE m.deliverable_id = d.deliverable_id LIMIT 1) AS program_code,
+                    (SELECT m.section_id FROM v4_deliverable_criteria_map m WHERE m.deliverable_id = d.deliverable_id LIMIT 1) AS section_id
+             FROM v3_deliverables d
+             LEFT JOIN officers o ON o.officer_id = d.lead_officer_id
+             WHERE d.archived_at IS NULL AND d.v4_status = 'For Review'
+             ORDER BY d.portal_updated_at ASC, d.deliverable_id ASC
+             LIMIT 5"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($staleReviewRows as &$sr) {
+            $sr['target_url'] = '/criterion?program=' . rawurlencode((string) ($sr['program_code'] ?: 'BSCS'))
+                . '&section_id=' . (int) ($sr['section_id'] ?: 1)
+                . '&source=' . ($isSteering ? 'tracker' : 'evaluation');
+        }
+        unset($sr);
+
+        $steeringKpis = [];
+        $steeringActivity = [];
+        if ($isSteering) {
+            $openInsights = (int) $this->pdo->query(
+                "SELECT COUNT(*) FROM v4_deliverable_comments WHERE archived_at IS NULL AND tag IN ('Review Insight', 'Blocker / Issue') AND resolved_at IS NULL"
+            )->fetchColumn();
+            $resolvedInsights = (int) $this->pdo->query(
+                "SELECT COUNT(*) FROM v4_deliverable_comments WHERE archived_at IS NULL AND tag IN ('Review Insight', 'Blocker / Issue') AND resolved_at IS NOT NULL"
+            )->fetchColumn();
+            $steeringActivity = $this->pdo->query(
+                "SELECT o.officer_id, o.full_name,
+                        SUM(CASE WHEN c.tag = 'Review Insight' THEN 1 ELSE 0 END) AS review_insights,
+                        SUM(CASE WHEN c.tag = 'Blocker / Issue' THEN 1 ELSE 0 END) AS blockers_flagged,
+                        SUM(CASE WHEN c.tag = 'System Audit' AND c.body LIKE 'Resolved finding%' THEN 1 ELSE 0 END) AS findings_resolved,
+                        SUM(CASE WHEN c.tag = 'System Audit' THEN 1 ELSE 0 END) AS audit_actions,
+                        COUNT(c.comment_id) AS total_actions
+                 FROM officers o
+                 LEFT JOIN v4_deliverable_comments c ON c.officer_id = o.officer_id AND c.archived_at IS NULL
+                 WHERE o.is_active = 1
+                   AND EXISTS (
+                       SELECT 1 FROM officer_roles r
+                       WHERE r.officer_id = o.officer_id
+                         AND r.role_code IN ('CHAIRPERSON', 'LINE_VP', 'DEAN', 'SECRETARIAT', 'ADMIN', 'SUPER_ADMIN')
+                   )
+                 GROUP BY o.officer_id, o.full_name
+                 ORDER BY total_actions DESC, o.full_name ASC"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            $steeringKpis = [
+                'awaiting_review' => $rev,
+                'stale_review_48h' => $staleReview48h,
+                'open_insights' => $openInsights,
+                'resolved_insights' => $resolvedInsights,
+            ];
+        }
+
         // Live Team Insights Feed with role-safe deep links (deduplicated by tag + body)
         $rawFeedRows = $this->pdo->query(
-            "SELECT c.comment_id, c.deliverable_id, c.tag, c.body, c.created_at, c.resolved_at,
+            "SELECT c.comment_id, c.deliverable_id, c.officer_id, c.tag, c.body, c.created_at, c.resolved_at,
                     o.full_name AS author_name, d.doc_code, d.item_code, d.lead_officer_id, d.co_owner_officer_id,
                     (SELECT m.program_code FROM v4_deliverable_criteria_map m WHERE m.deliverable_id = d.deliverable_id LIMIT 1) AS program_code,
                     (SELECT m.section_id FROM v4_deliverable_criteria_map m WHERE m.deliverable_id = d.deliverable_id LIMIT 1) AS section_id
@@ -135,6 +195,13 @@ final class V4DashboardService
                 'reassignment_requests' => $reassignPending,
                 'due_jan9' => $overdueJan9,
             ],
+            'gate_sla' => [
+                'stale_review_48h' => $staleReview48h,
+                'stale_review_list' => $staleReviewRows,
+                'jan9_at_risk' => $overdueJan9,
+            ],
+            'steering_kpis' => $steeringKpis,
+            'steering_activity' => $steeringActivity,
             'insights_feed' => $feedRows,
         ];
     }
