@@ -853,11 +853,33 @@ document.addEventListener('submit', async (e) => {
     }
   };
 
+  const syncBinderCols = () => {
+    sheet.querySelectorAll('.binder-table').forEach((tbl) => {
+      const ths = Array.from(tbl.querySelectorAll('thead th[data-base-width]'));
+      const primary = ths.find((th) => th.hasAttribute('data-binder-primary-col'));
+      if (!primary) return;
+      let otherSum = 0;
+      ths.forEach((th) => {
+        if (th === primary) return;
+        const hiddenByToggle =
+          (th.classList.contains('binder-inbinder-col') && sheet.classList.contains('is-in-binder-hidden')) ||
+          (th.classList.contains('ched-status-tag') && sheet.classList.contains('is-status-tags-hidden')) ||
+          (th.classList.contains('binder-qr-col') && sheet.classList.contains('is-qr-hidden'));
+        if (!hiddenByToggle) {
+          otherSum += parseFloat(th.getAttribute('data-base-width') || '0') || 0;
+        }
+      });
+      primary.style.width = `${Math.max(40, Math.round((100 - otherSum) * 10) / 10)}%`;
+    });
+  };
+
   applyPageLayout();
   document.querySelectorAll('[data-print-toggle]').forEach((t) => {
     const key = t.getAttribute('data-print-toggle');
     if (key) sheet.classList.toggle(`is-${key}-hidden`, !t.checked);
   });
+  syncBinderCols();
+  document.addEventListener('rqat:sync-binder-cols', syncBinderCols);
   paperSel?.addEventListener('change', applyPageLayout);
   orientSel?.addEventListener('change', applyPageLayout);
   window.addEventListener('beforeprint', applyPageLayout);
@@ -878,6 +900,7 @@ document.addEventListener('change', (e) => {
       const key = toggle.getAttribute('data-print-toggle')
         || (toggle.hasAttribute('data-toggle-cover') ? 'cover' : 'desc');
       sheet.classList.toggle(`is-${key}-hidden`, !toggle.checked);
+      document.dispatchEvent(new CustomEvent('rqat:sync-binder-cols'));
     }
     return;
   }

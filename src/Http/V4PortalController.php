@@ -1197,20 +1197,20 @@ final class V4PortalController
             }
         }
         $masterW = $this->computeBinderColumnWidths([
-            'tab' => ['chars' => $masterMax['tab'], 'min' => 6.0, 'max' => 9.0],
-            'code' => ['chars' => $masterMax['code'], 'min' => 14.0, 'max' => 24.0],
-            'title' => ['chars' => $masterMax['title'], 'min' => 46.0, 'max' => 64.0],
-            'filed' => ['chars' => $masterMax['filed'], 'min' => 7.0, 'max' => 10.0],
-            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 8.0, 'max' => 11.0],
+            'tab' => ['chars' => $masterMax['tab'], 'min' => 5.0, 'max' => 7.0],
+            'code' => ['chars' => $masterMax['code'], 'min' => 11.0, 'max' => 17.0],
+            'title' => ['chars' => $masterMax['title'], 'min' => 58.0, 'max' => 74.0],
+            'filed' => ['chars' => $masterMax['filed'], 'min' => 6.0, 'max' => 8.0],
+            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 6.5, 'max' => 8.5],
         ], 'title');
         $secW = $this->computeBinderColumnWidths([
-            'num' => ['chars' => $secMax['num'], 'min' => 3.5, 'max' => 5.0],
-            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 7.5, 'max' => 10.0],
-            'code' => ['chars' => $secMax['code'], 'min' => 8.5, 'max' => 14.0],
-            'req' => ['chars' => $secMax['req'], 'min' => 42.0, 'max' => 58.0],
-            'pic' => ['chars' => $secMax['pic'], 'min' => 10.0, 'max' => 16.0],
-            'status' => ['chars' => $secMax['status'], 'min' => 7.5, 'max' => 11.0],
-            'qr' => ['chars' => $secMax['qr'], 'min' => 7.5, 'max' => 10.0],
+            'num' => ['chars' => $secMax['num'], 'min' => 3.0, 'max' => 4.0],
+            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 6.5, 'max' => 8.0],
+            'code' => ['chars' => $secMax['code'], 'min' => 7.5, 'max' => 11.0],
+            'req' => ['chars' => $secMax['req'], 'min' => 48.0, 'max' => 72.0],
+            'pic' => ['chars' => $secMax['pic'], 'min' => 9.5, 'max' => 13.0],
+            'status' => ['chars' => $secMax['status'], 'min' => 6.5, 'max' => 9.0],
+            'qr' => ['chars' => $secMax['qr'], 'min' => 7.0, 'max' => 8.5],
         ], 'req');
 
         $masterRows = '';
@@ -1233,11 +1233,11 @@ final class V4PortalController
             . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
             . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
             . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-            . '<th class="binder-center" style="width:' . $masterW['tab'] . '%">Tab</th>'
-            . '<th class="binder-center" style="width:' . $masterW['code'] . '%">Section Code</th>'
-            . '<th style="width:' . $masterW['title'] . '%">Part &rarr; Area &rarr; Criterion</th>'
-            . '<th class="binder-center" style="width:' . $masterW['filed'] . '%">Filed</th>'
-            . '<th class="binder-center binder-inbinder-col" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
+            . '<th class="binder-center" data-base-width="' . $masterW['tab'] . '" style="width:' . $masterW['tab'] . '%">Tab</th>'
+            . '<th class="binder-center" data-base-width="' . $masterW['code'] . '" style="width:' . $masterW['code'] . '%">Section Code</th>'
+            . '<th data-binder-primary-col="1" data-base-width="' . $masterW['title'] . '" style="width:' . $masterW['title'] . '%">Part &rarr; Area &rarr; Criterion</th>'
+            . '<th class="binder-center" data-base-width="' . $masterW['filed'] . '" style="width:' . $masterW['filed'] . '%">Filed</th>'
+            . '<th class="binder-center binder-inbinder-col" data-base-width="' . $masterW['in_binder'] . '" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
             . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
             . '</section>';
 
@@ -1326,13 +1326,13 @@ final class V4PortalController
                 . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
                 . '</div>'
                 . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                . '<th class="binder-center" style="width:' . $secW['num'] . '%">#</th>'
-                . '<th class="binder-center binder-inbinder-col" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
-                . '<th class="binder-center" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
-                . '<th style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
-                . '<th class="binder-center" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
-                . '<th class="binder-center ched-status-tag" style="width:' . $secW['status'] . '%">Status</th>'
-                . '<th class="binder-center binder-qr-col" style="width:' . $secW['qr'] . '%">Record QR</th>'
+                . '<th class="binder-center" data-base-width="' . $secW['num'] . '" style="width:' . $secW['num'] . '%">#</th>'
+                . '<th class="binder-center binder-inbinder-col" data-base-width="' . $secW['in_binder'] . '" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
+                . '<th class="binder-center" data-base-width="' . $secW['code'] . '" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
+                . '<th data-binder-primary-col="1" data-base-width="' . $secW['req'] . '" style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
+                . '<th class="binder-center" data-base-width="' . $secW['pic'] . '" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
+                . '<th class="binder-center ched-status-tag" data-base-width="' . $secW['status'] . '" style="width:' . $secW['status'] . '%">Status</th>'
+                . '<th class="binder-center binder-qr-col" data-base-width="' . $secW['qr'] . '" style="width:' . $secW['qr'] . '%">Record QR</th>'
                 . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
                 . '</section>';
         }
