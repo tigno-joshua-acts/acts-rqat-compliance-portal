@@ -64,11 +64,23 @@ final class RosterAdminController
                 : '<span class="badge-acts badge-err">Deactivated</span>';
 
             $defaultLogin = (string) ($off['login_id'] ?? '');
+            $formalName = (string) ($off['formal_name'] ?? $off['full_name']);
+            $commDesig = trim((string) ($off['committee_designation'] ?? ''));
             $actionsHtml = '';
             if ($canAdmin && $off['is_active']) {
+                $editPayload = LayoutView::e(json_encode([
+                    'officer_id' => $oid,
+                    'first_name' => (string) ($off['first_name'] ?? ''),
+                    'middle_name' => (string) ($off['middle_name'] ?? ''),
+                    'last_name' => (string) ($off['last_name'] ?? ''),
+                    'honorific' => (string) ($off['honorific'] ?? ''),
+                    'credentials' => (string) ($off['credentials'] ?? ''),
+                    'institutional_title' => (string) $off['institutional_title'],
+                    'committee_designation' => $commDesig,
+                ], JSON_THROW_ON_ERROR));
                 $invitePayload = LayoutView::e(json_encode([
                     'officer_id' => $oid,
-                    'full_name' => (string) $off['full_name'],
+                    'full_name' => $formalName,
                     'title' => (string) $off['institutional_title'],
                     'institute' => (string) ($off['institute_code'] ?? 'Institutional'),
                     'roles' => $rolesStr !== '' ? $rolesStr : 'PIC',
@@ -77,6 +89,7 @@ final class RosterAdminController
                 ], JSON_THROW_ON_ERROR));
                 $inviteBtnLabel = $off['credential_enabled'] ? 'Re-Issue Invite' : 'Issue Invite';
                 $actionsHtml = '<div class="action-btn-group">'
+                    . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-roster-edit="' . $editPayload . '">Edit Profile</button>'
                     . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-roster-invite="' . $invitePayload . '">' . $inviteBtnLabel . '</button>'
                     . ($off['credential_enabled']
                         ? '<form method="post" action="/roster/reset-code" class="inline-form">'
@@ -98,8 +111,9 @@ final class RosterAdminController
                 ? '<div class="muted-sm mt-xs">Login: <span class="mono-code">' . LayoutView::e($defaultLogin) . '</span></div>'
                 : '<div class="muted-sm mt-xs">No activation login assigned yet</div>';
 
+            $displaySub = $commDesig !== '' ? (string) $off['institutional_title'] . ' • ' . $commDesig : (string) $off['institutional_title'];
             $rowsHtml .= '<tr data-roster-row="1" data-role="' . LayoutView::e(strtolower($rolesStr)) . '" data-status="' . LayoutView::e(strtolower($statusTxt)) . '">'
-                . '<td>' . LayoutView::personChip((string) $off['full_name'], (string) $off['institutional_title']) . $loginSub . '</td>'
+                . '<td>' . LayoutView::personChip($formalName, $displaySub) . $loginSub . '</td>'
                 . '<td><span class="badge-acts badge-info">' . LayoutView::e((string) ($off['institute_code'] ?? 'Institutional')) . '</span></td>'
                 . '<td>' . $rolePillsHtml . '</td>'
                 . '<td><span class="mono-code">' . LayoutView::e($conflictsStr) . '</span></td>'
@@ -205,6 +219,7 @@ final class RosterAdminController
                 . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-wiz-back>&larr; Back</button><button type="submit" class="btn-acts btn-acts-primary">Generate Activation Link</button></div></div>'
                 . '</form></div></div>'
                 . $this->renderAddUserModal($csrf, $institutes)
+                . $this->renderEditProfileModal($csrf)
                 : '');
 
         return LayoutView::render('Officer Roster', $body, $session);
@@ -237,11 +252,20 @@ final class RosterAdminController
             . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
             . '<div data-wiz-step="1"><div class="wizard-modal-body">'
             . '<div class="wizard-stepper"><span class="step-pill is-active">1. Enter User Details</span><span class="step-pill">2. Review &amp; Confirm</span></div>'
-            . '<div class="wizard-guide-box"><strong>What you need to do:</strong> Enter the new user&rsquo;s name, title, institute, and role. If you include an Email / Login ID, the system will also generate a 48-hour activation link immediately.</div>'
+            . '<div class="wizard-guide-box"><strong>What you need to do:</strong> Enter the new user&rsquo;s separated name, honorific/credentials, institutional title, and committee designation. If you include an Email / Login ID, the system will also generate a 48-hour activation link immediately.</div>'
             . '<div class="wizard-modal-grid">'
-            . '<label class="modal-label">Full Name<input type="text" name="full_name" class="form-control form-control-sm" placeholder="e.g., Juan Dela Cruz" required></label>'
+            . '<label class="modal-label">Honorific (Optional)<input type="text" name="honorific" class="form-control form-control-sm" placeholder="e.g., DR., MR., MS."></label>'
+            . '<label class="modal-label">First Name<input type="text" name="first_name" class="form-control form-control-sm" placeholder="e.g., Juan" required></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Middle Name / Initial (Optional)<input type="text" name="middle_name" class="form-control form-control-sm" placeholder="e.g., D."></label>'
+            . '<label class="modal-label">Last Name<input type="text" name="last_name" class="form-control form-control-sm" placeholder="e.g., Dela Cruz" required></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Credentials / Suffix (Optional)<input type="text" name="credentials" class="form-control form-control-sm" placeholder="e.g., CpE, MIT"></label>'
             . '<label class="modal-label">Institutional Title / Office<input type="text" name="institutional_title" class="form-control form-control-sm" placeholder="e.g., BSCS Faculty / Coordinator" required></label>'
             . '</div>'
+            . '<label class="modal-label">Committee Designation (Optional)<input type="text" name="committee_designation" class="form-control form-control-sm" placeholder="e.g., Secretariat, RQAT Compliance Steering Committee"></label>'
             . '<div class="wizard-modal-grid">'
             . '<label class="modal-label">Institute<select name="institute_id" class="form-select form-select-sm">' . $instOpts . '</select></label>'
             . '<label class="modal-label">Primary Role<select name="role_code" class="form-select form-select-sm">' . $roleOpts . '</select></label>'
@@ -270,26 +294,88 @@ final class RosterAdminController
         HttpGuard::requireFreshStepUp($session, 300);
 
         $actorId = HttpGuard::authenticatedOfficerId($session);
+        $firstName = trim((string) ($post['first_name'] ?? ''));
+        $middleName = trim((string) ($post['middle_name'] ?? ''));
+        $lastName = trim((string) ($post['last_name'] ?? ''));
+        $honorific = trim((string) ($post['honorific'] ?? ''));
+        $credentials = trim((string) ($post['credentials'] ?? ''));
         $fullName = trim((string) ($post['full_name'] ?? ''));
+        $displayName = $fullName !== '' ? $fullName : strtoupper(trim($lastName . ', ' . $firstName));
         $title = trim((string) ($post['institutional_title'] ?? ''));
+        $commDesig = trim((string) ($post['committee_designation'] ?? ''));
         $instId = isset($post['institute_id']) && (int) $post['institute_id'] > 0 ? (int) $post['institute_id'] : null;
         $roleCode = trim((string) ($post['role_code'] ?? 'PIC'));
         $rawKeys = (string) ($post['dual_hat_keys'] ?? '');
         $dualHatKeys = array_values(array_filter(array_map('trim', explode(',', $rawKeys)), static fn (string $v): bool => $v !== ''));
 
-        $newOfficerId = $this->roster->createOfficer($fullName, $title, $instId, [$roleCode !== '' ? $roleCode : 'PIC'], $dualHatKeys);
+        $newOfficerId = $this->roster->createOfficer(
+            $fullName,
+            $title,
+            $instId,
+            [$roleCode !== '' ? $roleCode : 'PIC'],
+            $dualHatKeys,
+            $firstName,
+            $middleName,
+            $lastName,
+            $honorific,
+            $credentials,
+            $commDesig
+        );
 
         $loginId = trim((string) ($post['login_id'] ?? ''));
         if ($loginId !== '') {
             $token = $this->auth->issueToken($newOfficerId, $loginId, 'ACTIVATE', $actorId, 172800, $ip);
             $url = '/activate?token=' . $token;
-            $banner = '<div class="alert alert-ok"><strong>User &ldquo;' . LayoutView::e($fullName) . '&rdquo; added &amp; One-Time Activation Link issued (valid 48h, zero email sent):</strong>'
+            $banner = '<div class="alert alert-ok"><strong>User &ldquo;' . LayoutView::e($displayName) . '&rdquo; added &amp; One-Time Activation Link issued (valid 48h, zero email sent):</strong>'
                 . '<div class="code-box" id="issued-code">' . LayoutView::e($url) . '</div>'
                 . '<button type="button" class="btn btn-secondary btn-sm" data-copy-target="issued-code">Copy Link</button></div>';
             return ['status' => 200, 'html' => $this->showRoster($session, $banner)];
         }
 
-        return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">User <strong>' . LayoutView::e($fullName) . '</strong> added to Officer Roster. Click <strong>Issue Invite</strong> to generate an activation link.</div>')];
+        return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">User <strong>' . LayoutView::e($displayName) . '</strong> added to Officer Roster. Click <strong>Issue Invite</strong> to generate an activation link.</div>')];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{status: int, html: string}
+     */
+    public function handleUpdateProfile(array $session, array $post): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        HttpGuard::requireRole($session, 'MIS_ADMIN', 'SECRETARIAT', 'CHAIRPERSON');
+        HttpGuard::requireFreshStepUp($session, 300);
+
+        $targetId = (int) ($post['officer_id'] ?? 0);
+        $this->roster->updateOfficerProfile($targetId, $post);
+        return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">Officer profile and document designations updated.</div>')];
+    }
+
+    private function renderEditProfileModal(string $csrf): string
+    {
+        return '<div id="modal-roster-edit" class="wizard-modal-backdrop" hidden>'
+            . '<div class="wizard-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-roster-edit-title">'
+            . '<div class="wizard-modal-header"><div><h3 id="modal-roster-edit-title" class="wizard-modal-title">Edit Officer Name &amp; Designations</h3>'
+            . '<div class="wizard-modal-subtitle">Applied automatically to generated Binder Kit &amp; compliance documents</div></div>'
+            . '<button type="button" class="wizard-modal-close" data-close-modal aria-label="Close">&times;</button></div>'
+            . '<form method="post" action="/roster/update-profile" data-wizard="1">'
+            . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+            . '<input type="hidden" name="officer_id" id="ed-oid">'
+            . '<div data-wiz-step="1"><div class="wizard-modal-body">'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Honorific<input type="text" name="honorific" id="ed-hon" class="form-control form-control-sm" placeholder="e.g., DR., MR., MS."></label>'
+            . '<label class="modal-label">First Name<input type="text" name="first_name" id="ed-first" class="form-control form-control-sm" required></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Middle Name / Initial<input type="text" name="middle_name" id="ed-mid" class="form-control form-control-sm"></label>'
+            . '<label class="modal-label">Last Name<input type="text" name="last_name" id="ed-last" class="form-control form-control-sm" required></label>'
+            . '</div>'
+            . '<div class="wizard-modal-grid">'
+            . '<label class="modal-label">Credentials / Suffix<input type="text" name="credentials" id="ed-cred" class="form-control form-control-sm" placeholder="e.g., CpE, MIT"></label>'
+            . '<label class="modal-label">Institutional Title<input type="text" name="institutional_title" id="ed-title" class="form-control form-control-sm" required></label>'
+            . '</div>'
+            . '<label class="modal-label">Committee Designation<input type="text" name="committee_designation" id="ed-desig" class="form-control form-control-sm" placeholder="e.g., Vice-Chair, RQAT Compliance Steering Committee"></label>'
+            . '</div><div class="wizard-modal-footer"><button type="button" class="btn-acts btn-acts-outline" data-close-modal>Cancel</button><button type="submit" class="btn-acts btn-acts-primary">Save Profile</button></div></div>'
+            . '</form></div></div>';
     }
 
     /**

@@ -1189,7 +1189,21 @@ final class V4PortalController
             'BSEMC' => 'Bachelor of Science in Entertainment and Multimedia Computing (BSEMC)',
             'BSIS' => 'Bachelor of Science in Information Systems (BSIS)',
         ];
+        $progInstitutes = [
+            'BSCS' => 'IICT',
+            'BSEMC' => 'IICT',
+            'BSIS' => 'IICT',
+        ];
         $progTitle = $progTitles[$prog] ?? $prog;
+        $progInst = $progInstitutes[$prog] ?? 'IICT';
+        $docCode = 'ACTS-RQAT-' . $prog . '-' . ($part === 'PART_I' ? 'PT1' : 'PT2') . '-001';
+        $volHeading = $prog . ' ' . ($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II');
+        $partUpper = strtoupper($partLabel);
+        $toolkitHeaderLine = $prog . ' PHYSICAL PRINTING TOOLKIT &mdash; ' . $partUpper;
+        $docCode = 'ACTS-RQAT-' . $prog . '-' . ($part === 'PART_I' ? 'PT1' : 'PT2') . '-001';
+        $volHeading = $prog . ' ' . ($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II');
+        $partUpper = strtoupper($partLabel);
+        $toolkitHeaderLine = $prog . ' PHYSICAL PRINTING TOOLKIT &mdash; ' . $partUpper;
 
         $sections = [];
         $totalItems = 0;
@@ -1269,29 +1283,59 @@ final class V4PortalController
             . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-print-page>Print / Save PDF</button>'
             . '</div></div>';
 
+        $chairStmt = $this->pdo->prepare(
+            "SELECT officer_id, full_name, first_name, middle_name, last_name, honorific, credentials, institutional_title, committee_designation
+             FROM officers
+             WHERE is_active = 1 AND (institutional_title LIKE ? OR committee_designation LIKE ?)
+             ORDER BY officer_id ASC LIMIT 1"
+        );
+        $chairLike = '%' . $prog . '%Chair%';
+        $chairStmt->execute([$chairLike, $chairLike]);
+        $chairRow = $chairStmt->fetch(PDO::FETCH_ASSOC) ?: ['officer_id' => 0, 'full_name' => 'Program Chair', 'institutional_title' => $prog . ' Program Chair', 'committee_designation' => ''];
+        $chairOfficerId = (int) ($chairRow['officer_id'] ?? 0);
+        $chairFormal = \App\Domain\RosterRepository::formatFormalName($chairRow);
+        $chairDesig = trim((string) ($chairRow['committee_designation'] ?? ''));
+        $chairRoleText = ($chairDesig !== '' && stripos($chairDesig, $prog) !== false)
+            ? $chairDesig
+            : (string) $chairRow['institutional_title'];
+        $approvalTableHtml = $this->buildApprovalSignatoryTable($chairOfficerId, $chairFormal, $chairRoleText);
+
         $binderPct = $totalItems > 0 ? round(($inBinderCount / $totalItems) * 100, 1) : 0.0;
         $coverPage = '<section class="binder-cover-page">'
-            . '<div class="binder-cover-frame">'
             . '<div class="binder-cover-top">'
             . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-cover-seal">'
-            . '<div class="ched-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</div>'
-            . '<div class="ched-addr">CHED-RQAT Compliance &amp; Accreditation Physical Evidence Archive</div>'
+            . '<div class="binder-cover-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
+            . '<div class="binder-cover-motto">&ldquo;Educating Minds, Upgrading Skills, Building Character Lives for the Glory of God.&rdquo;</div>'
+            . '<div class="binder-cover-archive">CHED-RQAT COMPLIANCE &amp; ACCREDITATION PHYSICAL EVIDENCE ARCHIVE</div>'
             . '</div>'
-            . '<div class="binder-cover-center">'
-            . '<div class="binder-pill-tag">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($part === 'PART_I' ? 'VOLUME I' : 'VOLUME II') . '</div>'
-            . '<h1 class="binder-cover-title">' . LayoutView::e($partLabel) . '</h1>'
-            . '<div class="binder-cover-prog">' . LayoutView::e($progTitle) . '</div>'
-            . '<div class="binder-cover-sub">' . LayoutView::e($volLabel) . '</div>'
-            . '<div class="binder-cover-stats">'
-            . '<div class="binder-stat-box"><span>Total Sections</span><strong>' . count($sections) . '</strong></div>'
-            . '<div class="binder-stat-box"><span>Total Exhibits</span><strong>' . $totalItems . '</strong></div>'
-            . '<div class="binder-stat-box"><span>In Binder</span><strong>' . $inBinderCount . ' / ' . $totalItems . ' (' . $binderPct . '%)</strong></div>'
+            . '<div class="binder-vol-banner">'
+            . '<div class="binder-vol-code">' . LayoutView::e($volHeading) . '</div>'
+            . '<h1 class="binder-vol-part">' . LayoutView::e($partUpper) . '</h1>'
+            . '<div class="binder-vol-sub">' . LayoutView::e($progTitle) . ' &bull; AY 2027&ndash;2028 Initial GP Filing</div>'
             . '</div>'
-            . '</div>'
-            . '<div class="binder-cover-footer">'
-            . '<div><strong>Prepared / Verified By:</strong> ___________________________</div>'
-            . '<div><strong>Date Assembled:</strong> ___________________</div>'
-            . '</div></div></section>';
+            . '<table class="ched-eval-table binder-kpi-table"><thead><tr>'
+            . '<th>TOTAL SECTIONS</th><th>TOTAL EXHIBITS</th><th>IN BINDER</th><th>TARGET AUTHORITY</th>'
+            . '</tr></thead><tbody><tr>'
+            . '<td class="binder-center"><strong>' . count($sections) . '</strong></td>'
+            . '<td class="binder-center"><strong>' . $totalItems . '</strong></td>'
+            . '<td class="binder-center"><strong>' . $inBinderCount . ' / ' . $totalItems . ' (' . $binderPct . '%)</strong></td>'
+            . '<td class="binder-center"><strong>AY 2027&ndash;2028 GP</strong></td>'
+            . '</tr></tbody></table>'
+            . '<div class="binder-ctrl-notice"><strong>Document Control Notice:</strong> Document Code: ' . LayoutView::e($docCode)
+            . ' &nbsp;|&nbsp; Rev. 00 &nbsp;|&nbsp; CONTROLLED COPY &nbsp;|&nbsp; CHED-NCR Ref. No. 2026-11-16684 &nbsp;|&nbsp; Internal Gate: January 9, 2027 &nbsp;|&nbsp; CHED Hard-Stop: January 27, 2027</div>'
+            . '<div class="binder-rev-heading">Document Approval &amp; Revision History (Initial Release)</div>'
+            . $approvalTableHtml
+            . '<table class="ched-eval-table binder-rev-table"><thead><tr>'
+            . '<th>Rev. No.</th><th>Effective Date</th><th>Section</th><th>Summary of Change</th><th>Reason / Trigger</th><th>Approved By</th>'
+            . '</tr></thead><tbody><tr>'
+            . '<td class="binder-center"><strong>Rev. 00</strong></td>'
+            . '<td class="binder-center">2027-01-01</td>'
+            . '<td class="binder-center">All Tabs</td>'
+            . '<td>Initial controlled release of ' . LayoutView::e($volHeading) . ' (' . LayoutView::e($partLabel) . ') Physical Printing Toolkit with standardized ACTS branding, Folio Portrait setup, clean tables, and verified doc codes.</td>'
+            . '<td class="binder-center">CHED-NCR GP Filing Readiness</td>'
+            . '<td class="binder-center">College President</td>'
+            . '</tr></tbody></table>'
+            . '</section>';
 
         $masterMax = ['tab' => 4, 'code' => 12, 'title' => 24, 'filed' => 5, 'in_binder' => 9];
         $secMax = ['num' => 2, 'in_binder' => 9, 'code' => 10, 'req' => 45, 'pic' => 8, 'status' => 6, 'qr' => 9];
@@ -1333,7 +1377,7 @@ final class V4PortalController
         $masterRows = '';
         foreach ($sections as $sec) {
             $allFiled = $sec['total_count'] > 0 && $sec['in_binder_count'] >= $sec['total_count'];
-            $boxMark = $allFiled ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-pill-no">&#9744; NO</span>';
+            $boxMark = $allFiled ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-chk-inline">&#9744; YES &nbsp; &#9744; NO</span>';
             $masterRows .= '<tr>'
                 . '<td class="binder-center"><strong>Tab ' . $sec['tab_num'] . '</strong></td>'
                 . '<td class="binder-center"><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
@@ -1342,30 +1386,70 @@ final class V4PortalController
                 . '<td class="binder-center binder-check-cell binder-inbinder-col">' . $boxMark . '</td>'
                 . '</tr>';
         }
-        $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
-            . '<div class="binder-sec-header">'
-            . '<div><strong>ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</strong><div class="muted-sm">' . LayoutView::e($prog . ' — ' . $partLabel) . '</div></div>'
-            . '<span class="binder-tab-badge">MASTER TOC</span>'
+        $docHeaderHtml = '<table class="binder-ctrl-hdr"><tbody><tr>'
+            . '<td class="binder-ctrl-logo"><img src="/assets/acts-seal.png" alt="ACTS Seal"></td>'
+            . '<td class="binder-ctrl-brand">'
+            . '<div class="binder-ctrl-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL &amp; COLLEGES, INC.</div>'
+            . '<div class="binder-ctrl-motto">&ldquo;Educating Minds, Building Character Lives for the Glory of God.&rdquo;</div>'
+            . '<div class="binder-ctrl-sub">' . $toolkitHeaderLine . '</div>'
+            . '</td>'
+            . '<td class="binder-ctrl-meta-cell">'
+            . '<table class="binder-ctrl-meta"><tbody>'
+            . '<tr><th>Document Code:</th><td>' . LayoutView::e($docCode) . '</td></tr>'
+            . '<tr><th>Rev. No. / Status:</th><td>Rev. 00 &nbsp;|&nbsp; CONTROLLED COPY</td></tr>'
+            . '<tr><th>Effective Date:</th><td>January 1, 2027</td></tr>'
+            . '</tbody></table>'
+            . '</td>'
+            . '</tr></tbody></table>';
+
+        $docFooterHtml = '<div class="binder-ctrl-ftr">'
+            . '<div class="binder-ctrl-ftr-left">'
+            . '<div><strong>CONTROLLED COPY</strong> &nbsp;|&nbsp; Review Cycle: Annual / upon CHED issuance &nbsp;|&nbsp; Printed copies are UNCONTROLLED unless stamped. Superseded copies: OBSOLETE.</div>'
+            . '<div>Main: 503 Eagle St., Brgy. Pinagsama, Taguig City &nbsp;|&nbsp; Annex: Chico St., North Signal Village, Taguig City &nbsp;|&nbsp; www.actscolleges.edu.ph</div>'
             . '</div>'
-            . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
-            . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
-            . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-            . '<th class="binder-center" data-base-width="' . $masterW['tab'] . '" style="width:' . $masterW['tab'] . '%">Tab</th>'
-            . '<th class="binder-center" data-base-width="' . $masterW['code'] . '" style="width:' . $masterW['code'] . '%">Section Code</th>'
-            . '<th data-binder-primary-col="1" data-base-width="' . $masterW['title'] . '" style="width:' . $masterW['title'] . '%">Part &rarr; Area &rarr; Criterion</th>'
-            . '<th class="binder-center" data-base-width="' . $masterW['filed'] . '" style="width:' . $masterW['filed'] . '%">Filed</th>'
-            . '<th class="binder-center binder-inbinder-col" data-base-width="' . $masterW['in_binder'] . '" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
-            . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
+            . '<div class="binder-ctrl-ftr-right">'
+            . '<div>CHED-NCR Ref. No. 2026-11-16684</div>'
+            . '<div>AY 2027&ndash;2028 GP Filing</div>'
+            . '</div></div>';
+
+        $wrapCtrlChrome = static fn (string $innerHtml): string => '<table class="binder-print-shell">'
+            . '<thead><tr><td>' . $docHeaderHtml . '</td></tr></thead>'
+            . '<tfoot><tr><td>' . $docFooterHtml . '</td></tr></tfoot>'
+            . '<tbody><tr><td>' . $innerHtml . '</td></tr></tbody>'
+            . '</table>';
+
+        $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
+            . $wrapCtrlChrome(
+                '<div class="binder-toc-sub">' . LayoutView::e($prog . ' — ' . $partLabel) . '</div>'
+                . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
+                . '<p class="binder-toc-note">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
+                . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
+                . '<th class="binder-center" data-base-width="' . $masterW['tab'] . '" style="width:' . $masterW['tab'] . '%">Tab</th>'
+                . '<th class="binder-center" data-base-width="' . $masterW['code'] . '" style="width:' . $masterW['code'] . '%">Section Code</th>'
+                . '<th data-binder-primary-col="1" data-base-width="' . $masterW['title'] . '" style="width:' . $masterW['title'] . '%">Part / Area Criterion</th>'
+                . '<th class="binder-center" data-base-width="' . $masterW['filed'] . '" style="width:' . $masterW['filed'] . '%">Filed</th>'
+                . '<th class="binder-center binder-inbinder-col" data-base-width="' . $masterW['in_binder'] . '" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
+                . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
+            )
             . '</section>';
 
         $sectionPages = '';
-        $tabStripsHtml = '';
+        $tabPairs = array_chunk($sections, 2);
+        $tabStripRows = '';
+        foreach ($tabPairs as $pair) {
+            $left = $pair[0];
+            $right = $pair[1] ?? null;
+            $leftHtml = '<div class="binder-strip-top">TAB ' . $left['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($prog) . '</div>'
+                . '<div class="binder-strip-name">' . LayoutView::e($left['area_label']) . '</div>'
+                . '<div class="binder-strip-code">' . LayoutView::e($left['section_code']) . '</div>';
+            $rightHtml = $right !== null
+                ? '<div class="binder-strip-top">TAB ' . $right['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($prog) . '</div>'
+                . '<div class="binder-strip-name">' . LayoutView::e($right['area_label']) . '</div>'
+                . '<div class="binder-strip-code">' . LayoutView::e($right['section_code']) . '</div>'
+                : '&mdash;';
+            $tabStripRows .= '<tr><td class="binder-center">' . $leftHtml . '</td><td class="binder-center">' . $rightHtml . '</td></tr>';
+        }
         foreach ($sections as $sec) {
-            $tabStripsHtml .= '<div class="binder-tab-cut">'
-                . '<div class="binder-tab-num">TAB ' . $sec['tab_num'] . ' &bull; ' . LayoutView::e($prog) . '</div>'
-                . '<div class="binder-tab-title">' . LayoutView::e($sec['area_label']) . '</div>'
-                . '<div class="binder-tab-sub">' . LayoutView::e($sec['section_code']) . '</div>'
-                . '</div>';
 
             if ($binderFilter !== 'all' && $sec['items'] === []) {
                 continue;
@@ -1374,7 +1458,9 @@ final class V4PortalController
             $seq = 1;
             foreach ($sec['items'] as $item) {
                 $ib = !empty($item['in_binder']);
-                $chkGlyph = $ib ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-pill-no">&#9744; NO</span>';
+                $chkGlyph = $ib
+                    ? '<span class="binder-pill-ok">&#9745; YES</span>'
+                    : '<div class="binder-chk-stack"><span>&#9744; YES</span><span>&#9744; NO</span></div>';
                 $code = LayoutView::e((string) ($item['doc_code'] ?: $item['item_code'] ?? ''));
                 $title = LayoutView::e((string) ($item['required_artifact'] ?? ''));
                 $desc = trim((string) ($item['requirement_description'] ?? ''));
@@ -1410,73 +1496,71 @@ final class V4PortalController
             }
 
             $sectionPages .= '<section class="binder-section-title-page binder-page-break">'
-                . '<div class="binder-sec-cover-frame">'
-                . '<div class="binder-cover-top">'
-                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-cover-seal">'
-                . '<div class="ched-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</div>'
-                . '<div class="ched-addr">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($partLabel) . '</div>'
-                . '</div>'
-                . '<div class="binder-cover-center">'
-                . '<div class="binder-pill-tag">SECTION TAB ' . $sec['tab_num'] . '</div>'
-                . '<div class="binder-cover-prog">' . LayoutView::e($sec['area_label']) . '</div>'
-                . '<h2 class="binder-sec-cover-title">' . LayoutView::e($sec['title']) . '</h2>'
-                . ($sec['governing_basis'] !== '' ? '<div class="binder-cover-sub"><strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
-                . '<div class="binder-cover-stats">'
-                . '<div class="binder-stat-box"><span>Section Code</span><strong>' . LayoutView::e($sec['section_code']) . '</strong></div>'
-                . '<div class="binder-stat-box"><span>Total Exhibits</span><strong>' . $sec['total_count'] . '</strong></div>'
-                . '<div class="binder-stat-box"><span>In Binder</span><strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</strong></div>'
-                . '</div>'
-                . '</div>'
-                . '<div class="binder-cover-footer">'
-                . '<div><strong>Program:</strong> ' . LayoutView::e($progTitle) . '</div>'
-                . '<div><strong>Section:</strong> Tab ' . $sec['tab_num'] . ' (' . LayoutView::e($sec['section_code']) . ')</div>'
-                . '</div></div></section>'
+                . '<div class="binder-divider-kicker">CHED-RQAT PHYSICAL BINDER DIVIDER</div>'
+                . '<div class="binder-divider-center">'
+                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-divider-seal">'
+                . '<div class="binder-divider-tab">SECTION TAB ' . $sec['tab_num'] . '</div>'
+                . '<h2 class="binder-sec-cover-title">' . LayoutView::e($sec['area_label']) . '</h2>'
+                . '<div class="binder-divider-crit">' . LayoutView::e($sec['title']) . '</div>'
+                . ($sec['governing_basis'] !== '' ? '<div class="binder-divider-basis">Governing Basis: ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
+                . '<table class="ched-eval-table binder-divider-table"><thead><tr>'
+                . '<th>SECTION CODE</th><th>TOTAL EXHIBITS</th><th>IN BINDER</th>'
+                . '</tr></thead><tbody><tr>'
+                . '<td class="binder-center"><strong>' . LayoutView::e($sec['section_code']) . '</strong></td>'
+                . '<td class="binder-center">' . $sec['total_count'] . '</td>'
+                . '<td class="binder-center">' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</td>'
+                . '</tr></tbody></table>'
+                . '<div class="binder-divider-foot">Program: ' . LayoutView::e($progTitle) . ' &nbsp;|&nbsp; Section: Tab ' . $sec['tab_num'] . ' (' . LayoutView::e($sec['section_code']) . ')</div>'
+                . '</div></section>'
                 . '<section class="binder-section-page binder-page-break">'
-                . '<div class="binder-sec-header">'
-                . '<div><div class="muted-sm">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($partLabel) . ' &bull; ' . LayoutView::e($sec['area_label']) . '</div>'
-                . '<h2 class="binder-sec-title">Section Table of Contents &mdash; ' . LayoutView::e($sec['title']) . '</h2></div>'
-                . '<span class="binder-tab-badge">TAB ' . $sec['tab_num'] . '</span>'
-                . '</div>'
-                . ($sec['governing_basis'] !== '' ? '<div class="muted-sm mb-sm"><strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
-                . '<div class="binder-sec-meta-bar">'
-                . '<span>Section Code: <strong>' . LayoutView::e($sec['section_code']) . '</strong></span>'
-                . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
-                . '</div>'
-                . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                . '<th class="binder-center" data-base-width="' . $secW['num'] . '" style="width:' . $secW['num'] . '%">#</th>'
-                . '<th class="binder-center binder-inbinder-col" data-base-width="' . $secW['in_binder'] . '" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
-                . '<th class="binder-center" data-base-width="' . $secW['code'] . '" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
-                . '<th data-binder-primary-col="1" data-base-width="' . $secW['req'] . '" style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
-                . '<th class="binder-center" data-base-width="' . $secW['pic'] . '" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
-                . '<th class="binder-center ched-status-tag" data-base-width="' . $secW['status'] . '" style="width:' . $secW['status'] . '%">Status</th>'
-                . '<th class="binder-center binder-qr-col" data-base-width="' . $secW['qr'] . '" style="width:' . $secW['qr'] . '%">Record QR</th>'
-                . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
+                . $wrapCtrlChrome(
+                    '<h2 class="binder-sec-bar-title">TAB ' . $sec['tab_num'] . ' &nbsp;|&nbsp; ' . LayoutView::e($sec['area_label']) . '</h2>'
+                    . '<div class="binder-sec-subline"><strong>Section Table of Contents &mdash; Section Criterion:</strong> ' . LayoutView::e($sec['title'])
+                    . ($sec['governing_basis'] !== '' ? ' &nbsp;|&nbsp; <strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) : '') . '</div>'
+                    . '<div class="binder-sec-subline"><strong>Section Code:</strong> ' . LayoutView::e($sec['section_code'])
+                    . ' &nbsp;|&nbsp; <strong>Physical Filing Status:</strong> ' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</div>'
+                    . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
+                    . '<th class="binder-center" data-base-width="' . $secW['num'] . '" style="width:' . $secW['num'] . '%">#</th>'
+                    . '<th class="binder-center binder-inbinder-col" data-base-width="' . $secW['in_binder'] . '" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
+                    . '<th class="binder-center" data-base-width="' . $secW['code'] . '" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
+                    . '<th data-binder-primary-col="1" data-base-width="' . $secW['req'] . '" style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
+                    . '<th class="binder-center" data-base-width="' . $secW['pic'] . '" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
+                    . '<th class="binder-center ched-status-tag" data-base-width="' . $secW['status'] . '" style="width:' . $secW['status'] . '%">Status</th>'
+                    . '<th class="binder-center binder-qr-col" data-base-width="' . $secW['qr'] . '" style="width:' . $secW['qr'] . '%">QR</th>'
+                    . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
+                )
                 . '</section>';
         }
 
-        $spinesPage = '<section class="binder-spines-page binder-page-break">'
-            . '<h2 class="binder-toc-heading">Binder Spine Labels (2-Inch &amp; 3-Inch Cut-Outs)</h2>'
-            . '<p class="muted-sm">Print and trim along the dashed border to insert into the clear spine pocket of your 2-inch or 3-inch ring binder.</p>'
-            . '<div class="binder-spines-grid">'
-            . '<div class="binder-spine-box is-2in">'
-            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
-            . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
-            . '<div class="binder-spine-part">' . LayoutView::e($part === 'PART_I' ? 'PART I: GENERAL' : 'PART II: PROGRAM') . '</div>'
-            . '<div class="binder-spine-sub">2&quot; Spine &bull; AY 2026-2027</div>'
-            . '</div>'
-            . '<div class="binder-spine-box is-3in">'
-            . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
-            . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
-            . '<div class="binder-spine-part">' . LayoutView::e($partLabel) . '</div>'
-            . '<div class="binder-spine-sub">CHED-RQAT Compliance Archive &bull; 3&quot; Spine &bull; AY 2026-2027</div>'
-            . '</div>'
-            . '</div></section>';
-
-        $tabsPage = '<section class="binder-tabs-page binder-page-break">'
-            . '<h2 class="binder-toc-heading">Divider Tab Strips (Small Printable Tab Titles)</h2>'
-            . '<p class="muted-sm">Cut along the dashed borders and fold/insert into standard plastic divider tabs in order (Tab 1 to Tab ' . count($sections) . ').</p>'
-            . '<div class="binder-tabs-grid">' . $tabStripsHtml . '</div>'
-            . '</section>';
+        $spinesAndTabsPage = '<div class="binder-spines-tabs-page binder-page-break">'
+            . $wrapCtrlChrome(
+                '<section class="binder-spines-page">'
+                . '<h2 class="binder-toc-heading">Binder Spine Labels (2-Inch &amp; 3-Inch Cut-Outs)</h2>'
+                . '<p class="binder-toc-note">Print and trim along the dashed border to insert into the clear spine pocket of your 2-inch or 3-inch ring binder.</p>'
+                . '<div class="binder-spines-frame">'
+                . '<div class="binder-spine-box is-2in">'
+                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
+                . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
+                . '<div class="binder-spine-part">' . LayoutView::e($part === 'PART_I' ? 'PART I: GENERAL' : 'PART II: PROGRAM') . '</div>'
+                . '<div class="binder-spine-sub">CHED-RQAT Archive<br>2&quot; Spine &bull; AY 2027&ndash;2028</div>'
+                . '</div>'
+                . '<div class="binder-spine-box is-3in">'
+                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-spine-seal">'
+                . '<div class="binder-spine-prog">' . LayoutView::e($prog) . '</div>'
+                . '<div class="binder-spine-part">' . LayoutView::e($partLabel) . '</div>'
+                . '<div class="binder-spine-sub">CHED-RQAT Archive<br>3&quot; Spine &bull; AY 2027&ndash;2028</div>'
+                . '</div>'
+                . '</div></section>'
+                . '<section class="binder-tabs-page">'
+                . '<h2 class="binder-toc-heading">Divider Tab Strips (Printable Tab Titles)</h2>'
+                . '<p class="binder-toc-note">Cut along the borders and insert into standard plastic divider tabs in order (Tab 1 to Tab ' . count($sections) . ').</p>'
+                . '<table class="ched-eval-table binder-table binder-strip-table"><thead><tr>'
+                . '<th class="binder-center" style="width:50%">Left Tab Strip</th><th class="binder-center" style="width:50%">Right Tab Strip</th>'
+                . '</tr></thead><tbody>' . $tabStripRows . '</tbody></table>'
+                . '<div class="binder-timeline-note"><strong>Timeline Reminder:</strong> Asian Christian Technological School &amp; Colleges, Inc. (Est. 2008) &nbsp;|&nbsp; CHED-NCR Ref. No. 2026-11-16684 &nbsp;|&nbsp; Internal Gate: January 9, 2027 &nbsp;|&nbsp; CHED Hard-Stop: January 27, 2027</div>'
+                . '</section>'
+            )
+            . '</div>';
 
         $sheet = '<div class="ched-print-wrap">'
             . $toolbar
@@ -1485,8 +1569,7 @@ final class V4PortalController
             . $coverPage
             . $masterTocPage
             . $sectionPages
-            . $spinesPage
-            . $tabsPage
+            . $spinesAndTabsPage
             . '</div></div></div>';
 
         return LayoutView::render('Physical Printing Toolkit — ' . $prog . ' (' . $part . ')', $sheet, $session);
@@ -1542,6 +1625,103 @@ final class V4PortalController
     }
 
     /**
+     * Builds the Document Approval / Role-Based Verification table with anti-self-review filtering:
+     * excludes the Submitter from Verified By, and falls back to Co-Chair for Approved By if Submitter is Chair.
+     */
+    private function buildApprovalSignatoryTable(int $submitterOfficerId, string $submitterFormalName, string $submitterRoleTitle): string
+    {
+        $approverStmt = $this->pdo->prepare(
+            "SELECT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
+                    o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
+             FROM officers o
+             INNER JOIN officer_roles r ON r.officer_id = o.officer_id
+             WHERE o.is_active = 1 AND r.role_code = 'CHAIRPERSON' AND o.officer_id <> ?
+             ORDER BY o.officer_id ASC LIMIT 1"
+        );
+        $approverStmt->execute([$submitterOfficerId]);
+        $approverRow = $approverStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$approverRow) {
+            $coChairStmt = $this->pdo->prepare(
+                "SELECT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
+                        o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
+                 FROM officers o
+                 INNER JOIN officer_roles r ON r.officer_id = o.officer_id
+                 WHERE o.is_active = 1 AND r.role_code = 'CO_CHAIR_DEAN' AND o.officer_id <> ?
+                 ORDER BY o.officer_id ASC LIMIT 1"
+            );
+            $coChairStmt->execute([$submitterOfficerId]);
+            $approverRow = $coChairStmt->fetch(PDO::FETCH_ASSOC) ?: [
+                'officer_id' => 0,
+                'full_name' => 'Co-Chair, RQAT Compliance Steering Committee',
+                'institutional_title' => 'Office of the Dean / Institutional QA',
+                'committee_designation' => 'Co-Chair, RQAT Compliance Steering Committee',
+                'role_code' => 'CO_CHAIR_DEAN',
+            ];
+        }
+        $approverOfficerId = (int) ($approverRow['officer_id'] ?? 0);
+        $approverFormal = \App\Domain\RosterRepository::formatFormalName($approverRow);
+        $approverRole = trim((string) ($approverRow['committee_designation'] ?? '')) !== ''
+            ? (string) $approverRow['committee_designation']
+            : ((string) ($approverRow['role_code'] ?? '') === 'CO_CHAIR_DEAN'
+                ? 'Co-Chair, RQAT Compliance Steering Committee'
+                : 'Chair, RQAT Compliance Steering Committee');
+
+        $verifiers = $this->pdo->query(
+            "SELECT DISTINCT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
+                    o.honorific, o.credentials, o.institutional_title, o.committee_designation, r.role_code
+             FROM officers o
+             INNER JOIN officer_roles r ON r.officer_id = o.officer_id
+             WHERE o.is_active = 1 AND r.role_code IN ('CO_CHAIR_DEAN', 'SECRETARIAT')
+             ORDER BY FIELD(r.role_code, 'CO_CHAIR_DEAN', 'SECRETARIAT'), o.officer_id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $verifierHtml = '';
+        $seenVerifiers = [];
+        foreach ($verifiers as $v) {
+            $vid = (int) $v['officer_id'];
+            if ($vid === $submitterOfficerId || $vid === $approverOfficerId || isset($seenVerifiers[$vid])) {
+                continue;
+            }
+            $seenVerifiers[$vid] = true;
+            $vRole = trim((string) ($v['committee_designation'] ?? '')) !== ''
+                ? (string) $v['committee_designation']
+                : ((string) $v['role_code'] === 'CO_CHAIR_DEAN'
+                    ? 'Vice-Chair, RQAT Compliance Steering Committee'
+                    : 'Secretariat, RQAT Compliance Steering Committee');
+            $verifierHtml .= '<div class="binder-role-entry">'
+                . '<div class="binder-role-name">' . LayoutView::e(\App\Domain\RosterRepository::formatFormalName($v)) . '</div>'
+                . '<div class="binder-role-title">' . LayoutView::e($vRole) . '</div>'
+                . '</div>';
+        }
+        if ($verifierHtml === '') {
+            $verifierHtml = '<div class="binder-role-entry"><div class="binder-role-name">RQAT STEERING COMMITTEE</div><div class="binder-role-title">Independent QA &amp; Document Control Verification</div></div>';
+        }
+
+        return '<table class="ched-eval-table binder-approval-table"><thead><tr>'
+            . '<th class="binder-left" style="width:13%">Action</th>'
+            . '<th class="binder-left" style="width:45%">Accountable Institutional Role</th>'
+            . '<th class="binder-center" style="width:27%">Signature</th>'
+            . '<th class="binder-center" style="width:15%">Date Signed</th>'
+            . '</tr></thead><tbody>'
+            . '<tr>'
+            . '<td class="binder-left binder-vcenter"><strong>Submitted By</strong></td>'
+            . '<td class="binder-left"><div class="binder-role-name">' . LayoutView::e(strtoupper($submitterFormalName)) . '</div><div class="binder-role-title">' . LayoutView::e($submitterRoleTitle) . '</div></td>'
+            . '<td></td><td></td>'
+            . '</tr>'
+            . '<tr class="binder-row-alt">'
+            . '<td class="binder-left binder-vcenter"><strong>Verified By</strong></td>'
+            . '<td class="binder-left">' . $verifierHtml . '</td>'
+            . '<td></td><td></td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td class="binder-left binder-vcenter"><strong>Approved By</strong></td>'
+            . '<td class="binder-left"><div class="binder-role-name">' . LayoutView::e(strtoupper($approverFormal)) . '</div><div class="binder-role-title">' . LayoutView::e($approverRole) . '<br>' . LayoutView::e((string) ($approverRow['institutional_title'] ?? '')) . '</div></td>'
+            . '<td></td><td></td>'
+            . '</tr>'
+            . '</tbody></table>';
+    }
+
+    /**
      * Printable Per-Person Compliance Directive & Granular Checklist (ACTS-RQAT-FM-001).
      *
      * @param array<string, mixed> $session
@@ -1562,8 +1742,12 @@ final class V4PortalController
         $backHref = '/tracker' . ($backParams !== [] ? '?' . http_build_query($backParams) : '');
 
         $targetOfficer = $data['target_officer'] ?? null;
-        $picName = $targetOfficer !== null ? (string) $targetOfficer['full_name'] : 'All Assigned Persons-In-Charge (PICs)';
+        $submitterId = $targetOfficer !== null ? (int) $targetOfficer['officer_id'] : 0;
+        $picName = $targetOfficer !== null
+            ? \App\Domain\RosterRepository::formatFormalName($targetOfficer)
+            : 'All Assigned Persons-In-Charge (PICs)';
         $picTitle = $targetOfficer !== null ? (string) ($targetOfficer['institutional_title'] ?: 'Assigned Person-In-Charge') : 'Consolidated Institutional Compliance Roster';
+        $pchkApprovalTable = $this->buildApprovalSignatoryTable($submitterId, $picName, $picTitle);
         $refSuffix = $targetOfficer !== null ? str_pad((string) $targetOfficer['officer_id'], 3, '0', STR_PAD_LEFT) : 'ALL';
         $refCode = 'ACTS-2026-RQAT-CHK-' . $refSuffix;
 
@@ -1799,13 +1983,7 @@ final class V4PortalController
 
             . '<div class="pchk-signoff-section">'
             . '<div class="pchk-sec-heading">3. Role-Based Verification &amp; Authorization</div>'
-            . '<table class="ched-eval-table pchk-auth-table"><thead><tr>'
-            . '<th>Action</th><th>Accountable Institutional Role</th><th>Signature</th><th>Date Signed</th>'
-            . '</tr></thead><tbody>'
-            . '<tr><td><strong>Submitted By</strong></td><td><strong>' . LayoutView::e(strtoupper($picName)) . '</strong><div class="pchk-sub">' . LayoutView::e($picTitle) . '</div></td><td>&nbsp;</td><td>&nbsp;</td></tr>'
-            . '<tr><td><strong>Verified By</strong></td><td><strong>RQAT Compliance Steering Committee Secretariat / Vice-Chair</strong><div class="pchk-sub">Independent QA &amp; Document Control Verification</div></td><td>&nbsp;</td><td>&nbsp;</td></tr>'
-            . '<tr><td><strong>Approved By</strong></td><td><strong>Chair, RQAT Compliance Steering Committee</strong><div class="pchk-sub">Office of the VPAA / Institutional QA</div></td><td>&nbsp;</td><td>&nbsp;</td></tr>'
-            . '</tbody></table>'
+            . $pchkApprovalTable
 
             . '<div class="pchk-sec-heading">4. Revision History</div>'
             . '<table class="ched-eval-table pchk-rev-table"><thead><tr>'

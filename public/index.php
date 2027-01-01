@@ -261,6 +261,8 @@ try {
         $send($rosterCtrl->handleDeactivate($session, $_POST, $ip));
     } elseif ($uriPath === '/roster/roles' && $method === 'POST') {
         $send($rosterCtrl->handleRoles($session, $_POST));
+    } elseif ($uriPath === '/roster/update-profile' && $method === 'POST') {
+        $send($rosterCtrl->handleUpdateProfile($session, $_POST));
     } elseif ($uriPath === '/roster/totp-policy' && $method === 'POST') {
         $send($rosterCtrl->handleTotpPolicy($session, $_POST, $ip));
     } elseif ($uriPath === '/tracker/print' && $method === 'GET') {
