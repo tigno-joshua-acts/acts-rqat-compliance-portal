@@ -408,18 +408,24 @@ document.addEventListener('click', (event) => {
     }
     document.getElementById('str-area').value = row.eval_area || '';
     document.getElementById('str-art').value = row.title || '';
+    const strDesc = document.getElementById('str-desc');
+    if (strDesc) {
+      strDesc.value = row.requirement_description || '';
+    }
     document.getElementById('str-find').value = row.finding_summary || '';
     const secSel = document.getElementById('str-secs');
     if (secSel) {
-      const targetSid = String(row.section_id || '');
+      const mapped = Array.isArray(row.mapped_section_ids) && row.mapped_section_ids.length > 0
+        ? row.mapped_section_ids.map(String)
+        : (row.section_id ? [String(row.section_id)] : []);
       Array.from(secSel.options).forEach((opt) => {
-        opt.selected = targetSid !== '' && opt.value === targetSid;
+        opt.selected = mapped.includes(opt.value);
       });
     }
     const strModal = document.getElementById('modal-edit-structure');
     if (strModal) {
       resetWizardModal(strModal);
-      openModal(strModal, editBtn);
+      openModal(strModal, strBtn);
     }
     return;
   }

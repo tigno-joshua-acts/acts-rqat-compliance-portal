@@ -149,6 +149,7 @@ final class V4TrackerService
         foreach ($rows as $r) {
             $did = (int) $r['deliverable_id'];
             $r['mappings'] = $mapsByDeliv[$did] ?? [];
+            $r['mapped_section_ids'] = array_values(array_unique(array_map(static fn (array $m): int => (int) $m['section_id'], $r['mappings'])));
             $r['latest_finding'] = $findingsByDeliv[$did]['latest'] ?? null;
             $r['open_findings_count'] = $findingsByDeliv[$did]['open_count'] ?? 0;
             $flat[] = $r;
@@ -567,23 +568,18 @@ final class V4TrackerService
         $sectionId = (int) ($payload['section_id'] ?? 0);
         $evalArea = trim((string) ($payload['eval_area'] ?? ''));
         if ($evalArea === '' && $sectionId > 0) {
-            $secStmt = $this->pdo->prepare('SELECT part_type, section_code, title FROM instrument_sections WHERE section_id = ? LIMIT 1');
-            $secStmt->execute([$sectionId]);
-            $secRow = $secStmt->fetch(PDO::FETCH_ASSOC);
-            if (is_array($secRow)) {
-                $partLbl = ((string) $secRow['part_type'] === 'PART_I') ? 'Part I' : 'Part II';
-                $evalArea = $partLbl . ' — ' . V4EvaluationService::officialAreaLabel((string) $secRow['section_code']) . ' (' . (string) $secRow['section_code'] . ')';
-            }
+            $evalArea = $this->deriveEvalAreaFromSectionId($sectionId);
         }
         if ($evalArea === '') {
             $evalArea = 'General Requirements';
         }
+        $reqDesc = trim((string) ($payload['requirement_description'] ?? ''));
 
         $ins = $this->pdo->prepare(
             "INSERT INTO v3_deliverables
-                (deliverable_key, ltr_code, item_code, eval_area, finding_summary, required_artifact, doc_code, eval_citation,
+                (deliverable_key, ltr_code, item_code, eval_area, finding_summary, required_artifact, requirement_description, doc_code, eval_citation,
                  program_scope, lead_officer_id, target_gate_date, stage, task_type, v4_status, row_version)
-             VALUES (?, 'ACTS-2026-V4', ?, ?, ?, ?, ?, 'CHED V4 Added', ?, ?, ?, 'DRAFT', ?, 'Not Started', 1)"
+             VALUES (?, 'ACTS-2026-V4', ?, ?, ?, ?, ?, ?, 'CHED V4 Added', ?, ?, ?, 'DRAFT', ?, 'Not Started', 1)"
         );
         $ins->execute([
             $delivKey,
@@ -591,6 +587,7 @@ final class V4TrackerService
             substr($evalArea, 0, 255),
             $title,
             $title,
+            $reqDesc !== '' ? $reqDesc : null,
             substr($code, 0, 64),
             $programScope,
             $leadId,
@@ -851,7 +848,17 @@ final class V4TrackerService
         if ($requiredArtifact === '') {
             throw new RuntimeException('Required artifact / title cannot be empty.', 422);
         }
+        $secIds = [];
+        if (array_key_exists('section_ids', $payload) && is_array($payload['section_ids'])) {
+            $secIds = array_values(array_unique(array_filter(array_map('intval', $payload['section_ids']), static fn(int $id): bool => $id > 0)));
+        }
         $evalArea = substr(trim((string) ($payload['eval_area'] ?? $cur['eval_area'])), 0, 255);
+        if ($evalArea === '' && $secIds !== []) {
+            $evalArea = substr($this->deriveEvalAreaFromSectionId($secIds[0]), 0, 255);
+        }
+        $reqDesc = array_key_exists('requirement_description', $payload)
+            ? trim((string) $payload['requirement_description'])
+            : trim((string) ($cur['requirement_description'] ?? ''));
         $findingSummary = trim((string) ($payload['finding_summary'] ?? $cur['finding_summary']));
         $docCode = substr(trim((string) ($payload['doc_code'] ?? $cur['doc_code'])), 0, 64);
         $targetDate = $this->validateIsoDate((string) ($payload['target_gate_date'] ?? $cur['target_gate_date']), 'Target gate date');
@@ -875,7 +882,7 @@ final class V4TrackerService
             $upd = $this->pdo->prepare(
                 'UPDATE v3_deliverables
                  SET eval_area = ?, program_scope = ?, task_type = ?, doc_code = ?,
-                     required_artifact = ?, finding_summary = ?, target_gate_date = ?,
+                     required_artifact = ?, requirement_description = ?, finding_summary = ?, target_gate_date = ?,
                      lead_officer_id = ?, co_owner_officer_id = ?, row_version = row_version + 1
                  WHERE deliverable_id = ? AND row_version = ?'
             );
@@ -885,6 +892,7 @@ final class V4TrackerService
                 $taskType,
                 $docCode,
                 $requiredArtifact,
+                $reqDesc !== '' ? $reqDesc : null,
                 $findingSummary,
                 $targetDate,
                 $leadId,
@@ -898,7 +906,6 @@ final class V4TrackerService
 
             $allPairs = $oldPairs;
             if (array_key_exists('section_ids', $payload) && is_array($payload['section_ids'])) {
-                $secIds = array_values(array_unique(array_filter(array_map('intval', $payload['section_ids']), static fn(int $id): bool => $id > 0)));
                 $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?')->execute([$deliverableId]);
                 $mapProgs = $programScope === 'ALL' ? ['BSCS', 'BSEMC', 'BSIS'] : [$programScope];
                 $insMap = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)');
@@ -921,6 +928,18 @@ final class V4TrackerService
 
         $this->recalculateCriteriaPairs($allPairs);
         return $this->fetchDeliverable($deliverableId);
+    }
+
+    private function deriveEvalAreaFromSectionId(int $sectionId): string
+    {
+        $secStmt = $this->pdo->prepare('SELECT part_type, section_code FROM instrument_sections WHERE section_id = ? LIMIT 1');
+        $secStmt->execute([$sectionId]);
+        $secRow = $secStmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($secRow)) {
+            return '';
+        }
+        $partLbl = ((string) $secRow['part_type'] === 'PART_I') ? 'Part I' : 'Part II';
+        return $partLbl . ' — ' . V4EvaluationService::officialAreaLabel((string) $secRow['section_code']) . ' (' . (string) $secRow['section_code'] . ')';
     }
 
     /**

@@ -86,11 +86,13 @@ return [
         $created = $tracker->createDeliverable($chairId, ['CHAIRPERSON'], [
             'task_type' => 'DOCUMENT',
             'title' => 'Original Artifact Title',
+            'requirement_description' => 'Original exhibit and compliance criteria',
             'lead_officer_id' => $chairId,
             'program_code' => 'BSIS',
             'section_id' => $secFac,
         ]);
         TestAssert::assertContains('FACULTY', (string) ($created['eval_area'] ?? ''), 'eval_area must derive from selected section_id');
+        TestAssert::assertSame('Original exhibit and compliance criteria', (string) ($created['requirement_description'] ?? ''), 'createDeliverable must persist requirement_description');
 
         $ctrl = new \App\Http\V4PortalController($pdo);
         $trkHtml = $ctrl->showTracker([
@@ -100,8 +102,14 @@ return [
             'csrf_token' => 'test-csrf',
         ], []);
         TestAssert::assertContains('id="add-section-id"', $trkHtml, 'Add Requirement modal must include Part->Area->Criterion select');
-        TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $trkHtml, 'Add Requirement modal must group Part I sections');
-        TestAssert::assertContains('<optgroup label="Part II: Program Requirements">', $trkHtml, 'Add Requirement modal must group Part II sections');
+        TestAssert::assertContains('id="add-desc"', $trkHtml, 'Add Requirement modal must include separate Description field');
+        TestAssert::assertContains('id="str-desc"', $trkHtml, 'Edit Requirement modal must include separate Description field');
+        TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $trkHtml, 'Add/Edit Requirement modals must group Part I sections');
+        TestAssert::assertContains('<optgroup label="Part II: Program Requirements">', $trkHtml, 'Add/Edit Requirement modals must group Part II sections');
+        $strSecsPos = strpos($trkHtml, 'id="str-secs"');
+        TestAssert::assertTrue($strSecsPos !== false, 'Edit Requirement modal must include str-secs');
+        $strSecsSnippet = substr($trkHtml, (int) $strSecsPos, 500);
+        TestAssert::assertContains('<optgroup label="Part I: General Requirements">', $strSecsSnippet, 'str-secs must group Part I sections');
         $did = (int) $created['deliverable_id'];
 
         // Stale row_version must throw 409
@@ -121,14 +129,21 @@ return [
             'task_type' => 'EXECUTION',
             'doc_code' => 'BSIS-TSK-999',
             'required_artifact' => 'Updated Artifact Title',
+            'requirement_description' => 'Updated separate description for CHED exhibit',
             'finding_summary' => 'Updated RQAT Finding',
             'target_gate_date' => '2027-01-16',
             'lead_officer_id' => $chairId,
             'section_ids' => [$secLoad],
         ]);
         TestAssert::assertSame('Updated Artifact Title', $edited['required_artifact']);
+        TestAssert::assertSame('Updated separate description for CHED exhibit', (string) ($edited['requirement_description'] ?? ''));
         TestAssert::assertSame('EXECUTION', $edited['task_type']);
         TestAssert::assertSame('2027-01-16', $edited['target_gate_date']);
+
+        $wbAfter = $eval->getCriterionWorkbench('BSIS', $secLoad, $chairId, ['CHAIRPERSON'], 'evaluation', false);
+        $matchedTasks = array_values(array_filter($wbAfter['tasks'], static fn (array $t): bool => (int) $t['deliverable_id'] === $did));
+        TestAssert::assertSame(1, count($matchedTasks), 'Remapped deliverable must appear under LOAD workbench');
+        TestAssert::assertSame([$secLoad], array_map('intval', $matchedTasks[0]['mapped_section_ids'] ?? []), 'Workbench task must include mapped_section_ids');
 
         $mappedSecs = $pdo->query('SELECT section_id FROM v4_deliverable_criteria_map WHERE deliverable_id = ' . $did)->fetchAll(PDO::FETCH_COLUMN);
         TestAssert::assertSame([$secLoad], array_map('intval', $mappedSecs), 'Criteria mapping must be replaced with secLoad');
