@@ -1135,7 +1135,8 @@ final class V4PortalController
             ['attr' => 'data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
             ['attr' => 'data-print-toggle="qr"', 'label' => 'Show QR Codes (Official Records)', 'checked' => true],
             ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => false],
-            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Tags', 'checked' => true],
+            ['attr' => 'data-print-toggle="in-binder"', 'label' => 'Show In Binder Column', 'checked' => true],
+            ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Column', 'checked' => true],
         ]);
 
         $toolbar = '<div class="print-toolbar">'
@@ -1184,7 +1185,7 @@ final class V4PortalController
                 . '<td class="binder-center"><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
                 . '<td><strong>' . LayoutView::e($sec['area_label']) . '</strong> &mdash; ' . LayoutView::e($sec['title']) . '</td>'
                 . '<td class="binder-center"><strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</strong></td>'
-                . '<td class="binder-center binder-check-cell">' . $boxMark . '</td>'
+                . '<td class="binder-center binder-check-cell binder-inbinder-col">' . $boxMark . '</td>'
                 . '</tr>';
         }
         $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
@@ -1195,7 +1196,7 @@ final class V4PortalController
             . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
             . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
             . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-            . '<th class="binder-center" style="width:54px">Tab</th><th class="binder-center" style="width:115px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th class="binder-center" style="width:58px">Filed</th><th class="binder-center" style="width:68px">In Binder</th>'
+            . '<th class="binder-center" style="width:48px">Tab</th><th class="binder-center" style="width:98px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th class="binder-center" style="width:52px">Filed</th><th class="binder-center binder-inbinder-col" style="width:58px">In Binder</th>'
             . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
             . '</section>';
 
@@ -1235,10 +1236,10 @@ final class V4PortalController
                 }
                 $itemRows .= '<tr>'
                     . '<td class="binder-center"><strong>' . $seq++ . '</strong></td>'
-                    . '<td class="binder-center binder-check-cell">' . $chkGlyph . '</td>'
+                    . '<td class="binder-center binder-check-cell binder-inbinder-col">' . $chkGlyph . '</td>'
                     . '<td class="binder-center"><span class="mono-code">' . $code . '</span></td>'
-                    . '<td><strong>' . $title . '</strong>'
-                    . ($desc !== '' ? '<div class="pchk-req-desc muted-sm">' . LayoutView::e($desc) . '</div>' : '')
+                    . '<td><div class="binder-req-title">' . $title . '</div>'
+                    . ($desc !== '' ? '<div class="pchk-req-desc">' . LayoutView::e($desc) . '</div>' : '')
                     . ($url !== '' ? '<div><a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">' . LayoutView::e($url) . '</a></div>' : '')
                     . '</td>'
                     . '<td class="binder-center">' . $pic . '</td>'
@@ -1284,7 +1285,7 @@ final class V4PortalController
                 . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
                 . '</div>'
                 . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                . '<th class="binder-center" style="width:28px">#</th><th class="binder-center" style="width:60px">In Binder</th><th class="binder-center" style="width:74px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th class="binder-center" style="width:92px">Lead PIC</th><th class="binder-center ched-status-tag" style="width:68px">Status</th><th class="binder-center binder-qr-col" style="width:66px">Record QR</th>'
+                . '<th class="binder-center" style="width:24px">#</th><th class="binder-center binder-inbinder-col" style="width:52px">In Binder</th><th class="binder-center" style="width:64px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th class="binder-center" style="width:76px">Lead PIC</th><th class="binder-center ched-status-tag" style="width:56px">Status</th><th class="binder-center binder-qr-col" style="width:58px">Record QR</th>'
                 . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
                 . '</section>';
         }
