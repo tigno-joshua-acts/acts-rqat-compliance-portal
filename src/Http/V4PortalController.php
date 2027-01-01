@@ -1197,20 +1197,20 @@ final class V4PortalController
             }
         }
         $masterW = $this->computeBinderColumnWidths([
-            'tab' => ['chars' => $masterMax['tab'], 'min' => 5.0, 'max' => 7.0],
-            'code' => ['chars' => $masterMax['code'], 'min' => 11.0, 'max' => 17.0],
-            'title' => ['chars' => $masterMax['title'], 'min' => 58.0, 'max' => 74.0],
-            'filed' => ['chars' => $masterMax['filed'], 'min' => 6.0, 'max' => 8.0],
-            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 6.5, 'max' => 8.5],
+            'tab' => ['chars' => $masterMax['tab'], 'min' => 6.5, 'max' => 8.5],
+            'code' => ['chars' => $masterMax['code'], 'min' => 20.0, 'max' => 27.0],
+            'title' => ['chars' => $masterMax['title'], 'min' => 48.0, 'max' => 62.0],
+            'filed' => ['chars' => $masterMax['filed'], 'min' => 7.0, 'max' => 9.0],
+            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 7.5, 'max' => 9.5],
         ], 'title');
         $secW = $this->computeBinderColumnWidths([
-            'num' => ['chars' => $secMax['num'], 'min' => 3.0, 'max' => 4.0],
-            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 6.5, 'max' => 8.0],
-            'code' => ['chars' => $secMax['code'], 'min' => 7.5, 'max' => 11.0],
-            'req' => ['chars' => $secMax['req'], 'min' => 48.0, 'max' => 72.0],
-            'pic' => ['chars' => $secMax['pic'], 'min' => 9.5, 'max' => 13.0],
-            'status' => ['chars' => $secMax['status'], 'min' => 6.5, 'max' => 9.0],
-            'qr' => ['chars' => $secMax['qr'], 'min' => 7.0, 'max' => 8.5],
+            'num' => ['chars' => $secMax['num'], 'min' => 3.5, 'max' => 4.5],
+            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 7.5, 'max' => 9.5],
+            'code' => ['chars' => $secMax['code'], 'min' => 11.5, 'max' => 14.5],
+            'req' => ['chars' => $secMax['req'], 'min' => 42.0, 'max' => 58.0],
+            'pic' => ['chars' => $secMax['pic'], 'min' => 13.0, 'max' => 16.0],
+            'status' => ['chars' => $secMax['status'], 'min' => 7.5, 'max' => 10.0],
+            'qr' => ['chars' => $secMax['qr'], 'min' => 7.5, 'max' => 9.5],
         ], 'req');
 
         $masterRows = '';

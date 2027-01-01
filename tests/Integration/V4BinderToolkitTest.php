@@ -84,7 +84,7 @@ return [
         TestAssert::assertTrue((bool) preg_match('/<th[^>]*style="width:\d+(\.\d+)?%"/', $printHtml), 'Binder tables must apply computed percentage column widths');
         TestAssert::assertContains('data-binder-primary-col', $printHtml, 'Primary narrative/criterion columns must be marked data-binder-primary-col');
         if (preg_match('/data-binder-primary-col[^>]*style="width:(\d+(?:\.\d+)?)%"/', $printHtml, $m)) {
-            TestAssert::assertTrue((float) $m[1] >= 60.0, 'Master TOC Part -> Area -> Criterion column must get >= 60% width, got ' . $m[1] . '%');
+            TestAssert::assertTrue((float) $m[1] >= 48.0, 'Master TOC Part -> Area -> Criterion column must get >= 48% width, got ' . $m[1] . '%');
         }
 
         $missingHtml = $ctrl->renderBinderToolkit($session, ['program' => 'BSCS', 'part' => 'PART_I', 'binder_filter' => 'missing']);
