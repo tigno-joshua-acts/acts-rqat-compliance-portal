@@ -76,6 +76,9 @@ return [
         TestAssert::assertContains('Binder Kit Multi-Program Exhibit', $printHtml, 'Must include deliverable in BSCS Part I binder');
         TestAssert::assertContains('data-print-toggle="tabs"', $printHtml, 'Must include Divider Tabs toggle in customize popover');
         TestAssert::assertContains('data-print-toggle="qr"', $printHtml, 'Must include QR Codes toggle in customize popover');
+        TestAssert::assertContains('data-print-toggle="in-binder"', $printHtml, 'Must include In Binder column toggle in customize popover');
+        TestAssert::assertContains('binder-inbinder-col', $printHtml, 'Must tag In Binder cells with binder-inbinder-col for toggling');
+        TestAssert::assertContains('binder-req-title', $printHtml, 'Must render requirement title with prominent binder-req-title class');
         TestAssert::assertContains('Official Record QR Code', $printHtml, 'Must render inline SVG QR code for official record link');
 
         $missingHtml = $ctrl->renderBinderToolkit($session, ['program' => 'BSCS', 'part' => 'PART_I', 'binder_filter' => 'missing']);
