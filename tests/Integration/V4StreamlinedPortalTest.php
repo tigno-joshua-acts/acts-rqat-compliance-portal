@@ -116,5 +116,12 @@ return [
         foreach (array_keys($trkData['parts']['PART_I']['areas']) as $areaCode) {
             TestAssert::assertTrue(!str_starts_with((string) $areaCode, 'SB-'), 'Tracker Part I must not group under legacy SB- section: ' . $areaCode);
         }
+
+        $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.css');
+        TestAssert::assertContains('.insight-item[hidden]', $css, 'CSS must hide [hidden] .insight-item elements despite display:flex');
+
+        $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.js');
+        TestAssert::assertContains('function resetModalForms(', $js, 'JS must define resetModalForms to reinitialize modal forms on close/cancel');
+        TestAssert::assertContains('resetModalForms(m)', $js, 'closeAllModals must call resetModalForms(m)');
     },
 ];
