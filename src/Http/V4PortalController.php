@@ -153,17 +153,23 @@ final class V4PortalController
         $personRows = '';
         foreach ($data['per_person'] as $pp) {
             $pct = (float) $pp['pct'];
+            $pOid = (int) $pp['officer_id'];
+            $coOwned = (int) ($pp['co_owned_items'] ?? 0);
+            $dueJan9 = (int) ($pp['overdue_jan9'] ?? 0);
             $fillCls = $pct >= 75 ? 'progress-fill-ok' : ($pct >= 45 ? 'progress-fill-warn' : 'progress-fill-err');
             $personRows .= '<tr>'
-                . '<td>' . LayoutView::personChip((string) $pp['full_name']) . '</td>'
+                . '<td><a href="/tracker?officer_id=' . $pOid . '">' . LayoutView::personChip((string) $pp['full_name']) . '</a></td>'
                 . '<td class="col-progress"><div class="progress-track" role="progressbar" aria-valuenow="' . $pct . '" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill ' . $fillCls . '" data-width="' . $pct . '%"></div></div></td>'
                 . '<td class="num-cell">' . (int) $pp['finalized_items'] . ' / ' . (int) $pp['total_items'] . ' (' . $pct . '%)</td>'
+                . '<td class="num-cell">' . ($coOwned > 0 ? '<span class="badge-acts badge-neutral">+' . $coOwned . ' Co-PIC</span>' : '&mdash;') . '</td>'
                 . '<td><span class="badge-acts badge-info">' . (int) $pp['review_items'] . ' For Review</span></td>'
+                . '<td class="num-cell">' . ($dueJan9 > 0 ? '<span class="badge-acts badge-warn">' . $dueJan9 . ' Due</span>' : '<span class="badge-acts badge-ok">0</span>') . '</td>'
                 . '</tr>';
         }
 
         $feedHtml = '';
         $feedCount = count($data['insights_feed']);
+        $feedInitiators = [];
         foreach ($data['insights_feed'] as $idx => $f) {
             $tag = (string) $f['tag'];
             $isResolved = !empty($f['resolved_at']);
@@ -180,10 +186,15 @@ final class V4PortalController
             $bodyText = (string) $f['body'];
             $isLong = mb_strlen($bodyText) > 150;
             $isExtra = $idx >= 5;
+            $authorId = (int) ($f['officer_id'] ?? 0);
+            $authorName = (string) ($f['author_name'] ?: 'System');
+            if ($authorId > 0) {
+                $feedInitiators[$authorId] = $authorName;
+            }
 
-            $feedHtml .= '<div class="insight-item" data-insight-kind="' . $kind . '"' . ($isExtra ? ' data-insight-extra="1" hidden' : '') . '>'
+            $feedHtml .= '<div class="insight-item" data-insight-kind="' . $kind . '" data-insight-author-id="' . $authorId . '"' . ($isExtra ? ' data-insight-extra="1" hidden' : '') . '>'
                 . '<div class="insight-head"><div><span class="badge-acts ' . $tagCls . '">' . LayoutView::e($tagLabel) . '</span> '
-                . '<span class="insight-author">' . LayoutView::e((string) ($f['author_name'] ?: 'System')) . '</span> on '
+                . '<span class="insight-author">' . LayoutView::e($authorName) . '</span> on '
                 . '<a href="' . LayoutView::e((string) $f['target_url']) . '"><span class="mono-code">' . LayoutView::e((string) ($f['doc_code'] ?: $f['item_code'])) . '</span></a></div>'
                 . '<span class="insight-time">' . LayoutView::e($tsLabel) . '</span></div>'
                 . '<div class="insight-body' . ($isLong ? ' is-clamped' : '') . '">' . LayoutView::e($bodyText) . '</div>'
@@ -194,12 +205,20 @@ final class V4PortalController
             $feedHtml = '<div class="muted-sm">No team insights or audit events yet.</div>';
         }
 
+        asort($feedInitiators);
+        $initOpts = '<option value="0">All Initiators</option>';
+        foreach ($feedInitiators as $iOid => $iName) {
+            $initOpts .= '<option value="' . $iOid . '">' . LayoutView::e($iName) . '</option>';
+        }
         $feedFilterBar = $feedCount > 0
-            ? '<div class="filter-pills" data-filter-group="dash-insights">'
+            ? '<div class="insights-controls">'
+            . '<div class="filter-pills" data-filter-group="dash-insights">'
             . '<button type="button" class="filter-pill is-active" data-filter-val="all">All (' . $feedCount . ')</button>'
             . '<button type="button" class="filter-pill" data-filter-val="finding">Findings</button>'
             . '<button type="button" class="filter-pill" data-filter-val="note">Notes</button>'
             . '<button type="button" class="filter-pill" data-filter-val="audit">Audit</button>'
+            . '</div>'
+            . '<select class="form-select form-select-sm insights-author-select" data-insight-author-filter aria-label="Filter insights by initiator">' . $initOpts . '</select>'
             . '</div>'
             : '';
         $feedMoreBtn = $feedCount > 5
@@ -207,20 +226,97 @@ final class V4PortalController
             : '';
 
         $bottomGrid = '<section class="bottom-grid" aria-label="Officer Progress and Team Insights">'
-            . '<div class="panel-card"><div class="panel-header"><h2>Per-Person Completion</h2><span class="badge-acts badge-neutral">Live Rollup</span></div>'
-            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Progress</th><th scope="col">Finalized</th><th scope="col">In Review</th></tr></thead><tbody>'
+            . '<div class="panel-card"><div class="panel-header"><h2>Per-Person Completion &amp; Workload</h2><span class="badge-acts badge-neutral">Live Rollup</span></div>'
+            . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th scope="col">Officer</th><th scope="col">Progress</th><th scope="col">Finalized</th><th scope="col">Co-PIC</th><th scope="col">In Review</th><th scope="col">Due &le; Jan 9</th></tr></thead><tbody>'
             . $personRows . '</tbody></table></div></div>'
             . '<div class="panel-card"><div class="panel-header"><h2>Live Team Insights</h2><span class="badge-acts badge-info">Recent Updates</span></div>'
             . '<div class="panel-body">' . $feedFilterBar . '<div class="insights-feed insights-feed-scroll" id="dash-insights-feed">' . $feedHtml . '</div>' . $feedMoreBtn . '</div></div>'
             . '</section>';
 
+        $modeTabs = '<div class="dash-mode-tabs" role="tablist" aria-label="Dashboard KPI Modes">'
+            . '<button type="button" class="dash-mode-tab is-active" role="tab" aria-selected="true" data-dash-mode-tab="execution">Execution &amp; PIC Workload</button>'
+            . '<button type="button" class="dash-mode-tab" role="tab" aria-selected="false" data-dash-mode-tab="programs">Program Readiness</button>'
+            . ($isSteer ? '<button type="button" class="dash-mode-tab" role="tab" aria-selected="false" data-dash-mode-tab="steering">Steering Review &amp; Audit</button>' : '')
+            . '</div>';
+
+        $execPanel = '<div class="dash-mode-panel" data-dash-mode-panel="execution">'
+            . $prioCard
+            . $kpiStrip
+            . $bottomGrid
+            . '</div>';
+
+        $progPanel = '<div class="dash-mode-panel" data-dash-mode-panel="programs" hidden>'
+            . '<section class="charts-grid" aria-label="Program and Attention Charts">' . $programChartCard . $overseerOrBars . '</section>'
+            . '</div>';
+
+        $steerPanel = '';
+        if ($isSteer) {
+            $sk = $data['steering_kpis'];
+            $gs = $data['gate_sla'];
+            $steerKpiStrip = '<section class="kpi-grid" aria-label="Steering Committee Review KPIs">'
+                . '<div class="kpi-tile"><span class="kpi-label">Awaiting Review</span>'
+                . '<span class="kpi-value">' . (int) ($sk['awaiting_review'] ?? 0) . '</span>'
+                . '<span class="kpi-note">For Review queue across 3 programs</span></div>'
+                . '<div class="kpi-tile kpi-warn"><span class="kpi-label">Gate SLA (&gt; 48h Waiting)</span>'
+                . '<span class="kpi-value">' . (int) ($gs['stale_review_48h'] ?? 0) . '</span>'
+                . '<span class="kpi-note">For Review items waiting &ge; 48 hours</span></div>'
+                . '<div class="kpi-tile kpi-err"><span class="kpi-label">Open Insights / Blockers</span>'
+                . '<span class="kpi-value">' . (int) ($sk['open_insights'] ?? 0) . '</span>'
+                . '<span class="kpi-note">Unresolved Steering findings</span></div>'
+                . '<div class="kpi-tile kpi-ok"><span class="kpi-label">Resolved Insights</span>'
+                . '<span class="kpi-value">' . (int) ($sk['resolved_insights'] ?? 0) . '</span>'
+                . '<span class="kpi-note">Closed Steering review items</span></div>'
+                . '</section>';
+
+            $slaRows = '';
+            foreach ($gs['stale_review_list'] as $sr) {
+                $hrs = max(0, (int) ($sr['hours_waiting'] ?? 0));
+                $slaBadge = $hrs >= 48 ? '<span class="badge-acts badge-err">' . $hrs . 'h waiting</span>' : '<span class="badge-acts badge-info">' . $hrs . 'h</span>';
+                $slaRows .= '<tr>'
+                    . '<td><span class="mono-code">' . LayoutView::e((string) ($sr['doc_code'] ?: $sr['item_code'])) . '</span></td>'
+                    . '<td><strong>' . LayoutView::e((string) $sr['required_artifact']) . '</strong><div class="muted-sm">' . LayoutView::e((string) ($sr['lead_name'] ?? 'Unassigned')) . '</div></td>'
+                    . '<td>' . $slaBadge . '</td>'
+                    . '<td><a class="btn-acts btn-acts-outline btn-acts-sm" href="' . LayoutView::e((string) $sr['target_url']) . '">Review &rarr;</a></td>'
+                    . '</tr>';
+            }
+            if ($slaRows === '') {
+                $slaRows = '<tr><td colspan="4" class="muted-sm">No deliverables currently awaiting review.</td></tr>';
+            }
+            $slaCard = '<div class="panel-card"><div class="panel-header"><h2>Gate SLA &amp; Review Bottlenecks</h2><span class="badge-acts badge-warn">Oldest For Review</span></div>'
+                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Deliverable / Lead PIC</th><th>Wait Time</th><th>Action</th></tr></thead><tbody>'
+                . $slaRows . '</tbody></table></div></div>';
+
+            $steerRows = '';
+            foreach ($data['steering_activity'] as $sa) {
+                $steerRows .= '<tr>'
+                    . '<td>' . LayoutView::personChip((string) $sa['full_name']) . '</td>'
+                    . '<td class="num-cell">' . (int) $sa['review_insights'] . '</td>'
+                    . '<td class="num-cell">' . (int) $sa['blockers_flagged'] . '</td>'
+                    . '<td class="num-cell">' . (int) $sa['findings_resolved'] . '</td>'
+                    . '<td class="num-cell">' . (int) $sa['audit_actions'] . '</td>'
+                    . '<td class="num-cell"><strong>' . (int) $sa['total_actions'] . '</strong></td>'
+                    . '</tr>';
+            }
+            if ($steerRows === '') {
+                $steerRows = '<tr><td colspan="6" class="muted-sm">No Steering Committee activity recorded yet.</td></tr>';
+            }
+            $steerCard = '<div class="panel-card"><div class="panel-header"><h2>Steering Committee Review &amp; Audit Leaderboard</h2><span class="badge-acts badge-info">By Initiator</span></div>'
+                . '<div class="table-responsive-wrap"><table class="data-table"><thead><tr><th>Officer</th><th class="num-cell">Insights</th><th class="num-cell">Blockers</th><th class="num-cell">Resolved</th><th class="num-cell">Audits</th><th class="num-cell">Total</th></tr></thead><tbody>'
+                . $steerRows . '</tbody></table></div></div>';
+
+            $steerPanel = '<div class="dash-mode-panel" data-dash-mode-panel="steering" hidden>'
+                . $steerKpiStrip
+                . '<section class="bottom-grid" aria-label="Gate SLA and Steering Leaderboard">' . $slaCard . $steerCard . '</section>'
+                . '</div>';
+        }
+
         $body = $pageHeader
             . $guide
-            . $prioCard
             . $deadlines
-            . $kpiStrip
-            . '<section class="charts-grid" aria-label="Program and Attention Charts">' . $programChartCard . $overseerOrBars . '</section>'
-            . $bottomGrid;
+            . $modeTabs
+            . $execPanel
+            . $progPanel
+            . $steerPanel;
 
         return LayoutView::render('Unified Compliance Dashboard', $body, $session);
     }
