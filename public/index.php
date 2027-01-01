@@ -267,6 +267,8 @@ try {
         echo $v4Ctrl->renderPrintTracker($session, $_GET);
     } elseif ($uriPath === '/instrument/print' && $method === 'GET') {
         echo $v4Ctrl->renderPrintInstrument($session, (string) ($_GET['program'] ?? 'BSCS'));
+    } elseif ($uriPath === '/binder-kit/print' && $method === 'GET') {
+        echo $v4Ctrl->renderBinderToolkit($session, $_GET);
     } else {
         http_response_code(404);
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);

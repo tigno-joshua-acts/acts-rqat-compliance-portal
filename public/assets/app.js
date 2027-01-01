@@ -492,6 +492,34 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const binderBtn = event.target.closest('[data-binder-check]');
+  if (binderBtn) {
+    const csrf = document.getElementById('active-viewers-bar')?.getAttribute('data-presence-csrf') || '';
+    const did = Number(binderBtn.getAttribute('data-deliverable-id') || 0);
+    const prog = binderBtn.getAttribute('data-program') || '';
+    const nextState = binderBtn.getAttribute('data-in-binder') !== '1';
+    binderBtn.disabled = true;
+    fetch('/api/tracker/binder-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _csrf: csrf, deliverable_id: did, program_code: prog, in_binder: nextState }),
+    }).then((r) => r.json()).then((d) => {
+      binderBtn.disabled = false;
+      if (!d.ok) {
+        alert(d.error || 'Failed to update binder status.');
+        return;
+      }
+      const inB = Boolean(d.in_binder);
+      binderBtn.setAttribute('data-in-binder', inB ? '1' : '0');
+      binderBtn.setAttribute('aria-pressed', inB ? 'true' : 'false');
+      binderBtn.classList.toggle('btn-acts-success', inB);
+      binderBtn.classList.toggle('btn-acts-outline', !inB);
+      binderBtn.classList.toggle('is-in-binder', inB);
+      binderBtn.textContent = inB ? `✓ In ${prog} Binder` : `☐ Not in ${prog} Binder`;
+    }).catch(() => { binderBtn.disabled = false; });
+    return;
+  }
+
   const resFnBtn = event.target.closest('[data-resolve-finding]');
   if (resFnBtn) {
     const fn = JSON.parse(resFnBtn.getAttribute('data-resolve-finding') || '{}');
