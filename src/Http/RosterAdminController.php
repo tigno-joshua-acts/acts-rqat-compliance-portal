@@ -27,6 +27,7 @@ final class RosterAdminController
         $csrf = LayoutView::e((string) $session['csrf_token']);
 
         $canAdmin = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
+        $isSuperAdmin = \App\Security\V4Rbac::isSuperAdmin($session['roles'] ?? []);
 
         $instHtml = '';
         foreach ($institutes as $inst) {
@@ -135,9 +136,35 @@ final class RosterAdminController
             . '</div>'
             . '<div>' . $instHtml . '</div></div>';
 
+        $totpPolicyCard = '';
+        if ($isSuperAdmin) {
+            $curMode = $this->auth->getTotpEnforcementMode();
+            $modes = [
+                'super_admin_only' => 'Super Admin Only (Default — Optional for All Other Accounts)',
+                'steering_and_super_admin' => 'Steering Committee + Super Admin (Optional for Regular PICs)',
+                'all_users' => 'All Users (Mandatory TOTP for Everyone)',
+            ];
+            $modeOpts = '';
+            foreach ($modes as $mVal => $mLbl) {
+                $sel = $mVal === $curMode ? ' selected' : '';
+                $modeOpts .= '<option value="' . LayoutView::e($mVal) . '"' . $sel . '>' . LayoutView::e($mLbl) . '</option>';
+            }
+            $totpPolicyCard = '<section class="panel-card mb-md" aria-label="TOTP Security Policy Configuration">'
+                . '<div class="panel-header"><h2>Security Policy: TOTP 2FA Enforcement (Super Admin Only)</h2>'
+                . '<span class="badge-acts badge-info">' . LayoutView::e($curMode) . '</span></div>'
+                . '<div class="panel-body">'
+                . '<form method="post" action="/roster/totp-policy" class="filter-card">'
+                . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+                . '<div class="filter-field"><label for="totp_enforcement_mode">TOTP Requirement Scope</label>'
+                . '<select id="totp_enforcement_mode" name="totp_enforcement_mode" class="form-select form-select-sm">' . $modeOpts . '</select></div>'
+                . '<div class="filter-actions"><button type="submit" class="btn-acts btn-acts-primary">Save TOTP Policy</button></div>'
+                . '</form></div></section>';
+        }
+
         $body = $bannerHtml
             . $pageHeader
             . $guide
+            . $totpPolicyCard
             . $rosterToolbar
             . '<section class="panel-card" aria-label="Officer Roster Table">'
             . '<div class="panel-header"><h2>Committee Roster &amp; Officer Accounts</h2></div>'
@@ -333,5 +360,23 @@ final class RosterAdminController
         $validUntil = isset($post['valid_until']) && trim((string) $post['valid_until']) !== '' ? trim((string) $post['valid_until']) : null;
         $this->roster->replaceOfficerRoles($targetId, $roles, $scope, $validUntil);
         return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">Officer roles updated.</div>')];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{status: int, html: string}
+     */
+    public function handleTotpPolicy(array $session, array $post, string $ip): array
+    {
+        HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
+        if (!\App\Security\V4Rbac::isSuperAdmin($session['roles'] ?? [])) {
+            throw new RuntimeException('Only Super Admin can configure TOTP enforcement.', 403);
+        }
+        HttpGuard::requireFreshStepUp($session, 300);
+
+        $actorId = HttpGuard::authenticatedOfficerId($session);
+        $mode = trim((string) ($post['totp_enforcement_mode'] ?? 'super_admin_only'));
+        $this->auth->setTotpEnforcementMode($mode, $actorId, $ip);
+        return ['status' => 200, 'html' => $this->showRoster($session, '<div class="alert alert-ok">TOTP enforcement policy updated to <strong>' . LayoutView::e($mode) . '</strong>.</div>')];
     }
 }
