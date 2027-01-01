@@ -176,13 +176,16 @@ final class V4EvaluationService
     {
         $archClause = $showArchived ? '' : ' AND d.archived_at IS NULL';
         $stmt = $this->pdo->prepare(
-            "SELECT m.section_id, d.*, o.full_name AS lead_name, co.full_name AS co_owner_name, rr.full_name AS requested_to_name, rrc.full_name AS requested_co_owner_name
+            "SELECT m.section_id, d.*, o.full_name AS lead_name, co.full_name AS co_owner_name, rr.full_name AS requested_to_name, rrc.full_name AS requested_co_owner_name,
+                    COALESCE(bc.in_binder, 0) AS in_binder, bc.checked_at AS binder_checked_at, bco.full_name AS binder_checked_by
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
              INNER JOIN officers o ON o.officer_id = d.lead_officer_id
              LEFT JOIN officers co ON co.officer_id = d.co_owner_officer_id
              LEFT JOIN officers rr ON rr.officer_id = d.reassignment_requested_to_officer_id
              LEFT JOIN officers rrc ON rrc.officer_id = d.reassignment_requested_co_owner_officer_id
+             LEFT JOIN v4_binder_checks bc ON bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
+             LEFT JOIN officers bco ON bco.officer_id = bc.checked_by_officer_id
              WHERE m.program_code = ?{$archClause}
              ORDER BY (d.archived_at IS NOT NULL) ASC, (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
         );
@@ -278,13 +281,16 @@ final class V4EvaluationService
         }
 
         $dStmt = $this->pdo->prepare(
-            "SELECT d.*, o.full_name AS lead_name, co.full_name AS co_owner_name, rr.full_name AS requested_to_name, rrc.full_name AS requested_co_owner_name
+            "SELECT d.*, o.full_name AS lead_name, co.full_name AS co_owner_name, rr.full_name AS requested_to_name, rrc.full_name AS requested_co_owner_name,
+                    COALESCE(bc.in_binder, 0) AS in_binder, bc.checked_at AS binder_checked_at, bco.full_name AS binder_checked_by
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
              INNER JOIN officers o ON o.officer_id = d.lead_officer_id
              LEFT JOIN officers co ON co.officer_id = d.co_owner_officer_id
              LEFT JOIN officers rr ON rr.officer_id = d.reassignment_requested_to_officer_id
              LEFT JOIN officers rrc ON rrc.officer_id = d.reassignment_requested_co_owner_officer_id
+             LEFT JOIN v4_binder_checks bc ON bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
+             LEFT JOIN officers bco ON bco.officer_id = bc.checked_by_officer_id
              WHERE $where
              ORDER BY (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
         );
