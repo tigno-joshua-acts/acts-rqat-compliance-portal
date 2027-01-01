@@ -276,7 +276,7 @@ return [
         }
         TestAssert::assertTrue($threwPart1, 'Scoped IICT PROGRAM_CHAIR must get 403 on Part I INSTITUTIONAL deliverable');
 
-        $bstmDeliv = $pdo->prepare("INSERT INTO v3_deliverables (cycle_id, deliverable_key, ltr_code, task_type, eval_area, finding_summary, required_artifact, doc_code, program_scope, lead_officer_id, target_gate_date) VALUES (?, 'TEST-BSTM-SCOPE', 'LTR-TEST', 'DOCUMENT', 'Area I', 'Test', 'BSTM Artifact', 'BSTM-DOC-999', 'BSTM', ?, '2027-01-09')");
+        $bstmDeliv = $pdo->prepare("INSERT INTO v3_deliverables (cycle_id, deliverable_key, ltr_code, item_code, task_type, eval_area, finding_summary, required_artifact, doc_code, eval_citation, program_scope, lead_officer_id, target_gate_date) VALUES (?, 'TEST-BSTM-SCOPE', 'LTR-TEST', 'BSTM-999', 'DOCUMENT', 'Area I', 'Test', 'BSTM Artifact', 'BSTM-DOC-999', 'CMO Test', 'BSTM', ?, '2027-01-09')");
         $bstmDeliv->execute([$cycleId, $chairId]);
         $bstmId = (int) $pdo->lastInsertId();
         $threwOtherInst = false;
