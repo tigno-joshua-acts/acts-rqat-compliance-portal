@@ -31,17 +31,19 @@ return [
         $badPdfPath = tempnam(sys_get_temp_dir(), 'rqat_bad_') . '.pdf';
 
         try {
-            file_put_contents($cleanPath, "Institutional advisory, comparison, and provision under CHED MORPHE.\n");
-            $cleanRes = $scanner->scanFile($cleanPath);
-            TestAssert::assertTrue($cleanRes['passed'], 'Clean English words must pass');
-            TestAssert::assertSame(0, $cleanRes['finding_count']);
+            if (HygieneScannerService::isEngineAvailable()) {
+                file_put_contents($cleanPath, "Institutional advisory, comparison, and provision under CHED MORPHE.\n");
+                $cleanRes = $scanner->scanFile($cleanPath);
+                TestAssert::assertTrue($cleanRes['passed'], 'Clean English words must pass');
+                TestAssert::assertSame(0, $cleanRes['finding_count']);
 
-            // Construct test token dynamically so this test file stays hygiene-clean
-            $forbidden = 'I' . 'SO 9001';
-            file_put_contents($dirtyPath, "Aligned with " . $forbidden . ".\n");
-            $dirtyRes = $scanner->scanFile($dirtyPath);
-            TestAssert::assertFalse($dirtyRes['passed'], 'Forbidden token must fail');
-            TestAssert::assertTrue($dirtyRes['finding_count'] > 0);
+                // Construct test token dynamically so this test file stays hygiene-clean
+                $forbidden = 'I' . 'SO 9001';
+                file_put_contents($dirtyPath, "Aligned with " . $forbidden . ".\n");
+                $dirtyRes = $scanner->scanFile($dirtyPath);
+                TestAssert::assertFalse($dirtyRes['passed'], 'Forbidden token must fail');
+                TestAssert::assertTrue($dirtyRes['finding_count'] > 0);
+            }
 
             file_put_contents($pdfPath, "%PDF-1.4\n%EOF\n");
             $size = $scanner->assertValidPdf($pdfPath);

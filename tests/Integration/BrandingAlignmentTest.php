@@ -24,6 +24,9 @@ return [
     },
 
     'BrandingAlignmentTest::testControlledDocxLetterheadAndCoverPageSealAlignment' => static function (): void {
+        if (!HygieneScannerService::isEngineAvailable() || !HygieneScannerService::isTemplateMasterAvailable()) {
+            return;
+        }
         $scanner = new HygieneScannerService();
         $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'rqat_brand_docx_' . bin2hex(random_bytes(4));
         mkdir($tmpDir, 0777, true);

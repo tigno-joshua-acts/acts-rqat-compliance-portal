@@ -164,11 +164,17 @@ jobs:
           extensions: pdo, pdo_mysql, openssl, mbstring, zip
           coverage: none
 
+      - name: Configure test encryption key
+        run: |
+          set -euo pipefail
+          echo "APP_ENCRYPTION_KEY=$(php -r 'echo bin2hex(random_bytes(32));')" >> "$GITHUB_ENV"
+
       - name: Migration dry-run (fresh + idempotence check)
         run: |
           set -euo pipefail
           php scripts/migrate.php --env=test
           php scripts/migrate.php --env=test
+          php scripts/seed.php --env=test
 
       - name: Run automated test suite
         run: |

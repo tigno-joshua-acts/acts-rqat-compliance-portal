@@ -29,7 +29,7 @@ return [
     'ComplianceCyclesTest::testCycleCreateCarryForwardSelectLockAndHostTransfer' => static function (): void {
         $pdo = Database::pdo('test');
         $psg = new PsgCatalogService($pdo);
-        $psgPath = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '.agents' . DIRECTORY_SEPARATOR . 'skills' . DIRECTORY_SEPARATOR . 'ched-rqat-baseline' . DIRECTORY_SEPARATOR . 'references' . DIRECTORY_SEPARATOR . 'psg_catalog.json';
+        $psgPath = dirname(__DIR__, 2) . '/scripts/fixtures/psg_catalog.json';
         if (is_file($psgPath)) {
             $psg->seedFromJson($psgPath);
         }

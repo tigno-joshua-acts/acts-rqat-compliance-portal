@@ -29,8 +29,8 @@ return [
         Migrator::migrate($pdo, dirname(__DIR__, 2) . '/sql/migrations');
         $seed = Seeder::seed(
             $pdo,
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json',
-            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/acts_profile.json',
+            dirname(__DIR__, 2) . '/scripts/fixtures/psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
 

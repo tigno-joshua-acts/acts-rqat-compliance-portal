@@ -1,13 +1,6 @@
 <?php
 declare(strict_types=1);
 
-if (PHP_SAPI === 'cli-server') {
-    $staticFile = __DIR__ . (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-    if (is_file($staticFile) && !str_ends_with(strtolower($staticFile), '.php')) {
-        return false;
-    }
-}
-
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Config\Database;

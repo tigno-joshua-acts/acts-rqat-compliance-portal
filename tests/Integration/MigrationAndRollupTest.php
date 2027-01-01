@@ -40,7 +40,7 @@ return [
         }
 
         // Seed canonical sections & deliverables, then run MigrationService::backfill()
-        $schemaPath = dirname(__DIR__, 3) . '/.agents/skills/ched-rqat-baseline/references/ched_instrument_schema.json';
+        $schemaPath = dirname(__DIR__, 2) . '/scripts/fixtures/ched_instrument_schema.json';
         if (file_exists($schemaPath)) {
             (new InstrumentEngineService($pdo))->seedCanonicalSections($schemaPath);
         }
