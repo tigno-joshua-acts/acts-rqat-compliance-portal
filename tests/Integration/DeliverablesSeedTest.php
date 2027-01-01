@@ -8,7 +8,7 @@ use App\Domain\DeliverablesV3Seeder;
 use App\Domain\Seeder;
 
 return [
-    'V3DeliverablesSeedTest::testSeedsAll140DeliverablesAnd1523MirrorFilesIdempotently' => static function (): void {
+    'DeliverablesSeedTest::testSeedsAll140DeliverablesAnd1523MirrorFilesIdempotently' => static function (): void {
         require_once dirname(__DIR__, 2) . '/scripts/migrate.php';
         require_once dirname(__DIR__, 2) . '/scripts/seed.php';
 

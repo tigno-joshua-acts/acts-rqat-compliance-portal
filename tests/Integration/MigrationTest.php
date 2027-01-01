@@ -29,7 +29,6 @@ return [
             'institutes',
             'officers',
             'officer_roles',
-            'pic_deliverable_mappings',
             'auth_credentials',
             'auth_activation_tokens',
             'auth_totp_secrets',
@@ -38,13 +37,16 @@ return [
             'auth_sessions',
             'security_audit_logs',
             'institution_profile',
-            'statutory_permits',
-            'applications',
-            'application_payments_bonds',
+            'compliance_cycles',
+            'v5_cycle_section_states',
+            'program_institutes',
         ];
         $actualTables = $pdo->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = " . $pdo->quote($dbName))->fetchAll(PDO::FETCH_COLUMN);
         foreach ($expectedTables as $et) {
             TestAssert::assertTrue(in_array($et, $actualTables, true), "Missing table: $et");
+        }
+        foreach (['artifacts', 'curriculum_courses', 'faculty_members', 'workflow_items', 'application_payments_bonds', 'applications', 'application_instrument_rows', 'capa_findings', 'rqat_evaluations', 'statutory_permits', 'pic_deliverable_mappings'] as $retired) {
+            TestAssert::assertFalse(in_array($retired, $actualTables, true), "Retired legacy table still exists: $retired");
         }
 
         // Repeat run applies 0 migrations
@@ -57,11 +59,17 @@ return [
             Migrator::migrate($pdo, $migDir);
         }, 'Checksum drift');
 
-        // Restore valid checksum for downstream tests
+        // Cross-platform LF/CRLF line-ending tolerance on already-applied migrations
         $sqlPath = $migDir . '/001_epic1_governance_and_auth.sql';
-        $hash = hash_file('sha256', $sqlPath);
+        $raw001 = (string) file_get_contents($sqlPath);
+        $lfHash = hash('sha256', str_replace("\r\n", "\n", $raw001));
+        $crlfHash = hash('sha256', str_replace("\n", "\r\n", str_replace("\r\n", "\n", $raw001)));
         $stmt = $pdo->prepare('UPDATE schema_migrations SET checksum_sha256 = ? WHERE version_name = ?');
-        $stmt->execute([$hash, '001_epic1_governance_and_auth.sql']);
+        $stmt->execute([$lfHash, '001_epic1_governance_and_auth.sql']);
+        TestAssert::assertSame([], Migrator::migrate($pdo, $migDir), 'LF checksum must pass on Windows');
+        $stmt->execute([$crlfHash, '001_epic1_governance_and_auth.sql']);
+        TestAssert::assertSame([], Migrator::migrate($pdo, $migDir), 'CRLF checksum must pass on Linux');
+        $stmt->execute([$lfHash, '001_epic1_governance_and_auth.sql']);
 
         // ON DELETE RESTRICT protects officer with role assignment
         $pdo->exec("INSERT INTO institutes (code, name) VALUES ('TEST_INST', 'Test Institute')");

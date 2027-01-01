@@ -2,19 +2,29 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4DashboardService;
-use App\Domain\V4EvaluationService;
-use App\Domain\V4MigrationService;
-use App\Domain\V4TrackerService;
+use App\Domain\DashboardService;
+use App\Domain\EvaluationService;
+use App\Domain\MigrationService;
+use App\Domain\TrackerService;
 
 return [
-    'V4StreamlinedPortalTest::testTrackerRbacOptimisticLockRollupAndDashboard' => static function (): void {
+    'PortalWorkflowTest::testTrackerRbacOptimisticLockRollupAndDashboard' => static function (): void {
+        require_once dirname(__DIR__, 2) . '/scripts/migrate.php';
+        require_once dirname(__DIR__, 2) . '/scripts/seed.php';
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        \App\Config\Migrator::migrate($pdo, dirname(__DIR__, 2) . '/sql/migrations');
+        \App\Domain\Seeder::seed(
+            $pdo,
+            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\acts_profile.json',
+            'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
+            'tigno.joshua.acts@gmail.com'
+        );
+        \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
+        (new MigrationService($pdo))->backfill();
 
-        $tracker = new V4TrackerService($pdo);
-        $eval = new V4EvaluationService($pdo);
-        $dash = new V4DashboardService($pdo);
+        $tracker = new TrackerService($pdo);
+        $eval = new EvaluationService($pdo);
+        $dash = new DashboardService($pdo);
 
         $officers = $tracker->listActiveOfficers();
         TestAssert::assertTrue(count($officers) >= 2, 'Need at least 2 seeded officers');
@@ -117,7 +127,7 @@ return [
         $steerData = $dash->getDashboardData($pic1, ['CHAIRPERSON']);
         TestAssert::assertTrue(isset($steerData['steering_kpis'], $steerData['steering_activity']), 'Steering dashboard data must include steering_kpis and steering_activity');
 
-        $ctrl = new \App\Http\V4PortalController($pdo);
+        $ctrl = new \App\Http\PortalController($pdo);
         $picDashHtml = $ctrl->showDashboard(['officer_id' => $pic1, 'full_name' => 'PIC User', 'roles' => ['PIC'], 'csrf_token' => 't']);
         TestAssert::assertContains('data-dash-mode-tab="execution"', $picDashHtml, 'PIC dashboard must include Execution mode tab');
         TestAssert::assertContains('data-dash-mode-tab="programs"', $picDashHtml, 'PIC dashboard must include Program Readiness mode tab');

@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli-server') {
+    $staticFile = __DIR__ . (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+    if (is_file($staticFile) && !str_ends_with(strtolower($staticFile), '.php')) {
+        return false;
+    }
+}
+
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Config\Database;
@@ -9,7 +16,7 @@ use App\Domain\RosterRepository;
 use App\Http\AuthController;
 use App\Http\LayoutView;
 use App\Http\RosterAdminController;
-use App\Http\V4PortalController;
+use App\Http\PortalController;
 use App\Security\AuthService;
 use App\Security\CryptoService;
 use App\Security\HttpGuard;
@@ -40,6 +47,13 @@ try {
         default => null,
     };
     Env::load($env);
+    $allowedHostsRaw = trim(Env::get('APP_ALLOWED_HOSTS', ''));
+    if ($allowedHostsRaw !== '' && $host !== '') {
+        $allowedHosts = array_filter(array_map(static fn (string $h): string => strtolower(trim($h)), explode(',', $allowedHostsRaw)));
+        if ($allowedHosts !== [] && !in_array($host, $allowedHosts, true)) {
+            throw new RuntimeException('Invalid host header.', 400);
+        }
+    }
     $pdo = Database::pdo($env);
     $crypto = new CryptoService(Env::get('APP_ENCRYPTION_KEY'));
     $totp = new TotpService();
@@ -116,7 +130,7 @@ try {
 
     if ($uriPath === '/logout' && $method === 'POST') {
         HttpGuard::requireCsrf($session, isset($_POST['_csrf']) ? (string) $_POST['_csrf'] : null);
-        (new \App\Domain\V4PresenceService($pdo))->clearSessionPresence((int) $session['session_id']);
+        (new \App\Domain\PresenceService($pdo))->clearSessionPresence((int) $session['session_id']);
         $sessions->revokeByToken($rawCookie);
         setcookie(SessionManager::COOKIE_NAME, '', SessionManager::cookieOptions($isHttps, -3600));
         header('Location: /login', true, 303);
@@ -125,7 +139,7 @@ try {
 
     // V4 TOTP Gate enforcement
     $totpState = (string) ($session['totp_state'] ?? 'VERIFIED');
-    if ($totpState === 'SKIPPED_PIC' && $authSvc->isTotpRequiredForRoles($session['roles'] ?? [])) {
+    if ($totpState === 'SKIPPED_PIC' && $auth->isTotpRequiredForRoles($session['roles'] ?? [])) {
         $sessions->updateTotpState((int) $session['session_id'], 'PENDING_SETUP', false);
         $totpState = 'PENDING_SETUP';
     }
@@ -189,31 +203,52 @@ try {
         echo $res['html'];
     };
 
-    $v4Ctrl = new V4PortalController($pdo);
+    $v4Ctrl = new PortalController($pdo);
+
+    if ($isApi && $method === 'GET') {
+        header('Content-Type: application/json; charset=utf-8');
+        $apiRes = $v4Ctrl->handleGetApi($uriPath, $session, $_GET);
+        http_response_code((int) $apiRes['status']);
+        echo json_encode($apiRes['json']);
+        exit;
+    }
 
     if ($isApi && $method === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
-        $rawBody = file_get_contents('php://input', false, null, 0, 65537);
-        if (is_string($rawBody) && strlen($rawBody) > 65536) {
+        $rawBody = file_get_contents('php://input', false, null, 0, 131073);
+        if (is_string($rawBody) && strlen($rawBody) > 131072) {
             http_response_code(413);
-            echo json_encode(['ok' => false, 'error' => 'Request payload too large.']);
+            echo json_encode(['ok' => false, 'error' => ['code' => 'PAYLOAD_TOO_LARGE', 'message' => 'Request payload too large.']]);
             exit;
         }
         $input = $_POST;
         if (is_string($rawBody) && trim($rawBody) !== '') {
-            $decoded = json_decode($rawBody, true);
-            if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+            try {
+                $decoded = json_decode($rawBody, true, 16, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
                 http_response_code(400);
-                echo json_encode(['ok' => false, 'error' => 'Malformed JSON payload.']);
+                echo json_encode(['ok' => false, 'error' => ['code' => 'MALFORMED_JSON', 'message' => 'Malformed JSON payload.']]);
+                exit;
+            }
+            if (!is_array($decoded)) {
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'error' => ['code' => 'MALFORMED_JSON', 'message' => 'Malformed JSON payload.']]);
                 exit;
             }
             $input = $decoded;
+        }
+        foreach ($input as $val) {
+            if (is_array($val) && count($val) > 50) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => ['code' => 'ARRAY_LIMIT_EXCEEDED', 'message' => 'Array input exceeds 50-item limit.']]);
+                exit;
+            }
         }
         try {
             HttpGuard::requireCsrf($session, isset($input['_csrf']) ? (string) $input['_csrf'] : ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null));
         } catch (\Throwable $e) {
             http_response_code(403);
-            echo json_encode(['ok' => false, 'error' => 'Invalid CSRF token.']);
+            echo json_encode(['ok' => false, 'error' => ['code' => 'CSRF_INVALID', 'message' => 'Invalid CSRF token.']]);
             exit;
         }
         $apiRes = $v4Ctrl->handleApi($uriPath, $session, $input);
@@ -223,7 +258,7 @@ try {
     }
 
     if ($uriPath === '/' || $uriPath === '') {
-        echo $v4Ctrl->showDashboard($session);
+        echo $v4Ctrl->showDashboard($session, $_GET);
         exit;
     }
     if ($uriPath === '/tracker') {
@@ -232,6 +267,10 @@ try {
     }
     if ($uriPath === '/evaluation-tool') {
         echo $v4Ctrl->showEvaluationTool($session, $_GET);
+        exit;
+    }
+    if ($uriPath === '/cycles') {
+        echo $v4Ctrl->showCycles($session, $_GET);
         exit;
     }
     if ($uriPath === '/criterion') {
@@ -268,7 +307,7 @@ try {
     } elseif ($uriPath === '/tracker/print' && $method === 'GET') {
         echo $v4Ctrl->renderPrintTracker($session, $_GET);
     } elseif ($uriPath === '/instrument/print' && $method === 'GET') {
-        echo $v4Ctrl->renderPrintInstrument($session, (string) ($_GET['program'] ?? 'BSCS'));
+        echo $v4Ctrl->renderPrintInstrument($session, (string) ($_GET['program'] ?? 'BSCS'), $_GET);
     } elseif ($uriPath === '/binder-kit/print' && $method === 'GET') {
         echo $v4Ctrl->renderBinderToolkit($session, $_GET);
     } else {
@@ -276,11 +315,21 @@ try {
         echo LayoutView::render('Not Found', '<div class="card"><h1>404 Not Found</h1></div>', $session);
     }
 } catch (RuntimeException $e) {
-    $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422, 429], true) ? (int) $e->getCode() : 400;
+    $code = in_array((int) $e->getCode(), [400, 401, 403, 404, 409, 422, 423, 429], true) ? (int) $e->getCode() : 400;
+    if ($code === 403 && isset($pdo, $session) && is_array($session) && !empty($session['officer_id'])) {
+        $pdo->prepare(
+            'INSERT INTO security_audit_logs (actor_officer_id, event_type, detail_json, ip_address)
+             VALUES (?, \'AUTHZ_DENIED_403\', ?, ?)'
+        )->execute([
+            (int) $session['officer_id'],
+            json_encode(['path' => $uriPath, 'reason' => $e->getMessage()], JSON_UNESCAPED_SLASHES),
+            $ip ?? '127.0.0.1',
+        ]);
+    }
     http_response_code($code);
     if ($isApi) {
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+        echo json_encode(['ok' => false, 'error' => ['code' => 'HTTP_' . $code, 'message' => $e->getMessage()]]);
     } else {
         echo LayoutView::render('Request Blocked', '<div class="card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div></div>');
     }
@@ -288,7 +337,7 @@ try {
     http_response_code(500);
     if ($isApi) {
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'error' => 'An unexpected error occurred.']);
+        echo json_encode(['ok' => false, 'error' => ['code' => 'INTERNAL_ERROR', 'message' => 'An unexpected error occurred.']]);
     } else {
         echo LayoutView::render('Server Error', '<div class="card"><div class="alert alert-err">An unexpected error occurred.</div></div>');
     }

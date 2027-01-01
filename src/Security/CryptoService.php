@@ -22,11 +22,11 @@ final class CryptoService
     /**
      * @return array{ciphertext: string, iv_b64: string, tag_b64: string}
      */
-    public function encrypt(string $plaintext): array
+    public function encrypt(string $plaintext, string $aad = ''): array
     {
         $iv = random_bytes(12);
         $tag = '';
-        $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', $this->keyBytes, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', $this->keyBytes, OPENSSL_RAW_DATA, $iv, $tag, $aad, 16);
         if ($cipher === false || $tag === '') {
             throw new RuntimeException('Encryption failed.');
         }
@@ -37,7 +37,7 @@ final class CryptoService
         ];
     }
 
-    public function decrypt(string $ciphertextB64, string $ivB64, string $tagB64): string
+    public function decrypt(string $ciphertextB64, string $ivB64, string $tagB64, string $aad = ''): string
     {
         $cipher = base64_decode($ciphertextB64, true);
         $iv = base64_decode($ivB64, true);
@@ -45,7 +45,11 @@ final class CryptoService
         if ($cipher === false || $iv === false || $tag === false || strlen($iv) !== 12 || strlen($tag) !== 16) {
             throw new RuntimeException('Invalid encrypted payload.');
         }
-        $plain = openssl_decrypt($cipher, 'aes-256-gcm', $this->keyBytes, OPENSSL_RAW_DATA, $iv, $tag);
+        $plain = openssl_decrypt($cipher, 'aes-256-gcm', $this->keyBytes, OPENSSL_RAW_DATA, $iv, $tag, $aad);
+        if ($plain === false && $aad !== '') {
+            // Backward compatibility for rows encrypted prior to officer_id AAD binding
+            $plain = openssl_decrypt($cipher, 'aes-256-gcm', $this->keyBytes, OPENSSL_RAW_DATA, $iv, $tag, '');
+        }
         if ($plain === false) {
             throw new RuntimeException('Decryption or authentication tag verification failed.');
         }

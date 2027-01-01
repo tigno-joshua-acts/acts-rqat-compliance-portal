@@ -11,6 +11,11 @@ final class RosterRepository
     {
     }
 
+    public function pdo(): PDO
+    {
+        return $this->pdo;
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
@@ -125,16 +130,27 @@ final class RosterRepository
      */
     public function listPicMappings(): array
     {
-        $sql = 'SELECT m.pic_code, m.letter_ref, m.assigned_areas_json, o.officer_id, o.full_name, o.institutional_title
-                FROM pic_deliverable_mappings m
-                INNER JOIN officers o ON o.officer_id = m.officer_id
-                ORDER BY m.pic_code';
-        $rows = $this->pdo->query($sql)->fetchAll();
-        foreach ($rows as &$row) {
-            $decoded = json_decode((string) $row['assigned_areas_json'], true);
-            $row['assigned_areas'] = is_array($decoded) ? $decoded : [];
+        $sql = "SELECT o.officer_id, o.full_name, o.institutional_title,
+                       GROUP_CONCAT(DISTINCT d.eval_area ORDER BY d.eval_area SEPARATOR '||') AS areas_str
+                FROM officers o
+                INNER JOIN v3_deliverables d ON d.lead_officer_id = o.officer_id AND d.archived_at IS NULL
+                WHERE o.is_active = 1
+                GROUP BY o.officer_id, o.full_name, o.institutional_title
+                ORDER BY o.full_name ASC";
+        $rows = $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+        $out = [];
+        foreach ($rows as $row) {
+            $areasRaw = trim((string) ($row['areas_str'] ?? ''));
+            $out[] = [
+                'pic_code' => 'PIC-' . str_pad((string) $row['officer_id'], 3, '0', STR_PAD_LEFT),
+                'letter_ref' => 'ACTS-2026-RQAT',
+                'assigned_areas' => $areasRaw !== '' ? explode('||', $areasRaw) : [],
+                'officer_id' => (int) $row['officer_id'],
+                'full_name' => (string) $row['full_name'],
+                'institutional_title' => (string) $row['institutional_title'],
+            ];
         }
-        return $rows;
+        return $out;
     }
 
     /**

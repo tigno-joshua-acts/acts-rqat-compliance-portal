@@ -26,8 +26,8 @@ final class RosterAdminController
         $pics = $this->roster->listPicMappings();
         $csrf = LayoutView::e((string) $session['csrf_token']);
 
-        $canAdmin = \App\Security\V4Rbac::isSteeringCommittee($session['roles'] ?? []);
-        $isSuperAdmin = \App\Security\V4Rbac::isSuperAdmin($session['roles'] ?? []);
+        $canAdmin = \App\Security\Rbac::isSteeringCommittee($session['roles'] ?? []);
+        $isSuperAdmin = \App\Security\Rbac::isSuperAdmin($session['roles'] ?? []);
 
         $instHtml = '';
         foreach ($institutes as $inst) {
@@ -88,23 +88,28 @@ final class RosterAdminController
                     'login_id' => $defaultLogin,
                 ], JSON_THROW_ON_ERROR));
                 $inviteBtnLabel = $off['credential_enabled'] ? 'Re-Issue Invite' : 'Issue Invite';
-                $actionsHtml = '<div class="action-btn-group">'
-                    . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-roster-edit="' . $editPayload . '">Edit Profile</button>'
-                    . '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-roster-invite="' . $invitePayload . '">' . $inviteBtnLabel . '</button>'
-                    . ($off['credential_enabled']
-                        ? '<form method="post" action="/roster/reset-code" class="inline-form">'
+                $menuId = 'roster-more-' . $oid;
+                $moreItems = '<button type="button" class="popover-item-btn" data-roster-edit="' . $editPayload . '">Edit Profile</button>';
+                if ($off['credential_enabled']) {
+                    $moreItems .= '<form method="post" action="/roster/reset-code">'
                         . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                         . '<input type="hidden" name="officer_id" value="' . $oid . '">'
                         . '<input type="hidden" name="login_id" value="' . LayoutView::e($defaultLogin) . '">'
-                        . '<button type="submit" class="btn-acts btn-acts-outline btn-acts-sm">15m Reset Code</button></form>'
-                        : '')
-                    . ($oid !== (int) $session['officer_id']
-                        ? '<form method="post" action="/roster/deactivate" class="inline-form">'
+                        . '<button type="submit" class="popover-item-btn">15m Reset Code</button></form>';
+                }
+                if ($oid !== (int) $session['officer_id']) {
+                    $moreItems .= '<div class="popover-divider"></div>'
+                        . '<form method="post" action="/roster/deactivate">'
                         . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                         . '<input type="hidden" name="officer_id" value="' . $oid . '">'
-                        . '<button type="submit" class="btn-acts btn-acts-outline btn-acts-sm btn-acts-danger-outline">Deactivate</button></form>'
-                        : '')
-                    . '</div>';
+                        . '<button type="submit" class="popover-item-btn is-danger">Deactivate Officer</button></form>';
+                }
+                $actionsHtml = '<div class="action-btn-group">'
+                    . '<button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-roster-invite="' . $invitePayload . '">' . $inviteBtnLabel . '</button>'
+                    . '<div class="popover-anchor">'
+                    . '<button type="button" class="row-more-btn" data-popover-btn="' . $menuId . '" aria-expanded="false" aria-haspopup="true" aria-label="More officer actions">&hellip;</button>'
+                    . '<div id="' . $menuId . '" class="popover-menu is-narrow" hidden>' . $moreItems . '</div>'
+                    . '</div></div>';
             }
 
             $loginSub = $defaultLogin !== ''
@@ -134,6 +139,13 @@ final class RosterAdminController
             ? '<button type="button" class="btn-acts btn-acts-primary btn-acts-sm" data-open-modal="modal-roster-add">+ Add User</button>'
             : '';
 
+        $helpPopover = '<div class="popover-anchor">'
+            . '<button type="button" id="roster-help-btn" class="btn-acts btn-acts-outline btn-acts-sm" data-popover-btn="roster-help-popover" aria-expanded="false">? Help</button>'
+            . '<div id="roster-help-popover" class="popover-menu is-help" hidden>'
+            . '<div class="popover-head"><span>Officer Roster Guide</span></div>'
+            . '<p class="muted-sm">1. Click Issue Invite on an officer &bull; 2. Enter or confirm email/login ID &bull; 3. Share the 48-hour single-use activation link.</p>'
+            . '</div></div>';
+
         $pageHeader = '<div class="page-header">'
             . '<div><h1>Officer Roster</h1>'
             . '<p class="page-subtitle">Manage committee roles, Active/Pending access, dual-hat protections, and zero-email activation invites.</p></div>'
@@ -142,14 +154,9 @@ final class RosterAdminController
             . '<span class="badge-acts badge-warn">' . $cntPending . ' Pending</span>'
             . ($cntDeactivated > 0 ? '<span class="badge-acts badge-err">' . $cntDeactivated . ' Deactivated</span>' : '')
             . '<span class="badge-acts badge-info">' . count($officers) . ' Total</span>'
+            . $helpPopover
             . $addUserBtn
             . '</div></div>';
-
-        $guide = LayoutView::v4GuideBanner(
-            'Manage who has access to the portal, their committee role, and account activation.',
-            'Click Issue Invite on any officer to enter their email/login ID and generate a one-time 48h activation link.',
-            '1. Click Issue Invite • 2. Enter email/login ID & confirm • 3. Copy and share the 48h link.'
-        );
 
         $rosterToolbar = '<div class="roster-toolbar">'
             . '<div class="roster-filters">'
@@ -172,21 +179,20 @@ final class RosterAdminController
                 $sel = $mVal === $curMode ? ' selected' : '';
                 $modeOpts .= '<option value="' . LayoutView::e($mVal) . '"' . $sel . '>' . LayoutView::e($mLbl) . '</option>';
             }
-            $totpPolicyCard = '<section class="panel-card mb-md" aria-label="TOTP Security Policy Configuration">'
-                . '<div class="panel-header"><h2>Security Policy: TOTP 2FA Enforcement (Super Admin Only)</h2>'
-                . '<span class="badge-acts badge-info">' . LayoutView::e($curMode) . '</span></div>'
+            $totpPolicyCard = '<details class="panel-card mb-md" aria-label="TOTP Security Policy Configuration">'
+                . '<summary class="panel-header roster-policy-summary"><h2>Security Policy: TOTP 2FA Enforcement (Super Admin Only)</h2>'
+                . '<span class="badge-acts badge-info">' . LayoutView::e($curMode) . '</span></summary>'
                 . '<div class="panel-body">'
                 . '<form method="post" action="/roster/totp-policy" class="filter-card">'
                 . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
                 . '<div class="filter-field"><label for="totp_enforcement_mode">TOTP Requirement Scope</label>'
                 . '<select id="totp_enforcement_mode" name="totp_enforcement_mode" class="form-select form-select-sm">' . $modeOpts . '</select></div>'
-                . '<div class="filter-actions"><button type="submit" class="btn-acts btn-acts-primary">Save TOTP Policy</button></div>'
-                . '</form></div></section>';
+                . '<div class="filter-actions"><button type="submit" class="btn-acts btn-acts-outline">Save TOTP Policy</button></div>'
+                . '</form></div></details>';
         }
 
         $body = $bannerHtml
             . $pageHeader
-            . $guide
             . $totpPolicyCard
             . $rosterToolbar
             . '<section class="panel-card" aria-label="Officer Roster Table">'
@@ -222,7 +228,15 @@ final class RosterAdminController
                 . $this->renderEditProfileModal($csrf)
                 : '');
 
-        return LayoutView::render('Officer Roster', $body, $session);
+        $cySvc = new \App\Domain\CycleService($this->roster->pdo());
+        $cycleCtx = [
+            'active' => $cySvc->resolveActiveCycle($session, null),
+            'cycles' => $cySvc->listCycles(),
+            'programs' => $cySvc->listActivePrograms(),
+            'can_manage' => \App\Security\Rbac::canManageCycles($session['roles'] ?? []),
+        ];
+
+        return LayoutView::render('Officer Roster', $body, $session, $cycleCtx);
     }
 
     /**
@@ -464,7 +478,7 @@ final class RosterAdminController
     public function handleTotpPolicy(array $session, array $post, string $ip): array
     {
         HttpGuard::requireCsrf($session, isset($post['_csrf']) ? (string) $post['_csrf'] : null);
-        if (!\App\Security\V4Rbac::isSuperAdmin($session['roles'] ?? [])) {
+        if (!\App\Security\Rbac::isSuperAdmin($session['roles'] ?? [])) {
             throw new RuntimeException('Only Super Admin can configure TOTP enforcement.', 403);
         }
         HttpGuard::requireFreshStepUp($session, 300);

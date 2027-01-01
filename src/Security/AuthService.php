@@ -107,7 +107,7 @@ final class AuthService
         $row = $stmt->fetch();
 
         if (is_array($row) && (int) $row['is_verified'] === 0) {
-            $secret = $this->crypto->decrypt((string) $row['encrypted_secret'], (string) $row['iv_b64'], (string) $row['tag_b64']);
+            $secret = $this->crypto->decrypt((string) $row['encrypted_secret'], (string) $row['iv_b64'], (string) $row['tag_b64'], (string) $oid);
         } else {
             $secret = $this->totp->generateSecret();
             $this->totp->storeSecret($this->pdo, $this->crypto, $oid, $secret, false);
@@ -149,7 +149,7 @@ final class AuthService
                 throw new RuntimeException('TOTP enrollment not initialized.', 400);
             }
 
-            $secret = $this->crypto->decrypt((string) $totpRow['encrypted_secret'], (string) $totpRow['iv_b64'], (string) $totpRow['tag_b64']);
+            $secret = $this->crypto->decrypt((string) $totpRow['encrypted_secret'], (string) $totpRow['iv_b64'], (string) $totpRow['tag_b64'], (string) $oid);
             $matchedSlice = $this->totp->verifyCodeForSecret($secret, $cleanTotp, $ts);
             if ($matchedSlice === null) {
                 throw new RuntimeException('Invalid authenticator verification code.', 422);
@@ -207,8 +207,8 @@ final class AuthService
         $loginKey = 'login:' . $normLogin;
         $ipKey = 'ip:' . $ip;
 
-        $this->rateLimiter->checkOrFail($loginKey, 10, 900, $ts);
-        $this->rateLimiter->checkOrFail($ipKey, 10, 900, $ts);
+        $this->rateLimiter->checkOrFail($loginKey, 5, 900, $ts);
+        $this->rateLimiter->checkOrFail($ipKey, 5, 900, $ts);
 
         $stmt = $this->pdo->prepare(
             'SELECT c.officer_id, c.login_id, c.password_hash, c.is_enabled, o.full_name, o.is_active
@@ -226,8 +226,8 @@ final class AuthService
             && $this->totp->verifyAndConsume($this->pdo, $this->crypto, (int) $row['officer_id'], $totpCode, $ts);
 
         if (!$ok) {
-            $this->rateLimiter->recordFailure($loginKey, 10, 900, $ts);
-            $this->rateLimiter->recordFailure($ipKey, 10, 900, $ts);
+            $this->rateLimiter->recordFailure($loginKey, 5, 900, $ts);
+            $this->rateLimiter->recordFailure($ipKey, 5, 900, $ts);
             throw new RuntimeException(self::GENERIC_LOGIN_ERROR, 401);
         }
 
@@ -255,8 +255,8 @@ final class AuthService
         $loginKey = 'login:' . $normLogin;
         $ipKey = 'ip:' . $ip;
 
-        $this->rateLimiter->checkOrFail($loginKey, 10, 900, $ts);
-        $this->rateLimiter->checkOrFail($ipKey, 10, 900, $ts);
+        $this->rateLimiter->checkOrFail($loginKey, 5, 900, $ts);
+        $this->rateLimiter->checkOrFail($ipKey, 5, 900, $ts);
 
         $stmt = $this->pdo->prepare(
             'SELECT c.officer_id, c.login_id, c.password_hash, c.is_enabled, o.full_name, o.is_active
@@ -273,8 +273,8 @@ final class AuthService
             && password_verify($password, (string) $row['password_hash']);
 
         if (!$ok) {
-            $this->rateLimiter->recordFailure($loginKey, 10, 900, $ts);
-            $this->rateLimiter->recordFailure($ipKey, 10, 900, $ts);
+            $this->rateLimiter->recordFailure($loginKey, 5, 900, $ts);
+            $this->rateLimiter->recordFailure($ipKey, 5, 900, $ts);
             throw new RuntimeException(self::GENERIC_LOGIN_ERROR, 401);
         }
 
@@ -322,6 +322,8 @@ final class AuthService
 
     public function setTotpEnforcementMode(string $mode, int $actorOfficerId, string $ip): void
     {
+        $aliases = ['all_required' => 'all_users', 'optional' => 'super_admin_only'];
+        $mode = $aliases[$mode] ?? $mode;
         if (!in_array($mode, self::TOTP_MODES, true)) {
             throw new InvalidArgumentException('Invalid TOTP enforcement mode.', 422);
         }
@@ -340,8 +342,8 @@ final class AuthService
     {
         return match ($this->getTotpEnforcementMode()) {
             'all_users' => true,
-            'steering_and_super_admin' => V4Rbac::isSuperAdmin($roles) || V4Rbac::isSteeringCommittee($roles),
-            default => V4Rbac::isSuperAdmin($roles),
+            'steering_and_super_admin' => Rbac::isSuperAdmin($roles) || Rbac::isSteeringCommittee($roles),
+            default => Rbac::isSuperAdmin($roles),
         };
     }
 
@@ -359,13 +361,13 @@ final class AuthService
     {
         $ts = $now ?? time();
         $key = 'totp_verify:' . $officerId;
-        $this->rateLimiter->checkOrFail($key, 10, 900, $ts);
+        $this->rateLimiter->checkOrFail($key, 5, 900, $ts);
 
         $clean = trim($codeOrRecovery);
         $ok = $this->totp->verifyAndConsume($this->pdo, $this->crypto, $officerId, $clean, $ts)
             || $this->consumeRecoveryCode($officerId, $clean);
         if (!$ok) {
-            $this->rateLimiter->recordFailure($key, 10, 900, $ts);
+            $this->rateLimiter->recordFailure($key, 5, 900, $ts);
             throw new RuntimeException(self::GENERIC_LOGIN_ERROR, 401);
         }
         $this->rateLimiter->clear($key);
@@ -389,15 +391,12 @@ final class AuthService
         $stmt->execute([$officerId]);
         $existing = $stmt->fetch(PDO::FETCH_ASSOC);
         if (is_array($existing)) {
-            $secret = $this->crypto->decrypt((string) $existing['encrypted_secret'], (string) $existing['iv_b64'], (string) $existing['tag_b64']);
+            $secret = $this->crypto->decrypt((string) $existing['encrypted_secret'], (string) $existing['iv_b64'], (string) $existing['tag_b64'], (string) $officerId);
         } else {
-            $secret = $this->totp->generateBase32Secret();
-            $enc = $this->crypto->encrypt($secret);
-            $this->pdo->prepare(
-                'INSERT INTO auth_totp_secrets (officer_id, encrypted_secret, iv_b64, tag_b64, is_verified) VALUES (?, ?, ?, ?, 0)'
-            )->execute([$officerId, $enc['ciphertext_b64'], $enc['iv_b64'], $enc['tag_b64']]);
+            $secret = $this->totp->generateSecret();
+            $this->totp->storeSecret($this->pdo, $this->crypto, $officerId, $secret, false);
         }
-        $uri = $this->totp->buildOtpAuthUri('ACTS RQAT Portal', $loginId, $secret);
+        $uri = $this->totp->buildOtpAuthUri($loginId, $secret);
         return [
             'officer_id' => $officerId,
             'full_name' => (string) $off['full_name'],
@@ -412,18 +411,20 @@ final class AuthService
      */
     public function completeOfficerTotpEnrollment(int $officerId, string $totpCode, string $ip): array
     {
-        if (!$this->totp->verifyAndConsume($this->pdo, $this->crypto, $officerId, $totpCode)) {
+        $stmt = $this->pdo->prepare('SELECT encrypted_secret, iv_b64, tag_b64 FROM auth_totp_secrets WHERE officer_id = ?');
+        $stmt->execute([$officerId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            throw new RuntimeException('TOTP enrollment not initialized.', 400);
+        }
+        $secret = $this->crypto->decrypt((string) $row['encrypted_secret'], (string) $row['iv_b64'], (string) $row['tag_b64'], (string) $officerId);
+        $matchedSlice = $this->totp->verifyCodeForSecret($secret, $totpCode, time());
+        if ($matchedSlice === null) {
             throw new RuntimeException('Invalid 6-digit authenticator code.', 422);
         }
-        $this->pdo->prepare('UPDATE auth_totp_secrets SET is_verified = 1 WHERE officer_id = ?')->execute([$officerId]);
-        $this->pdo->prepare('DELETE FROM auth_recovery_codes WHERE officer_id = ? AND used_at IS NULL')->execute([$officerId]);
-        $codes = [];
-        $ins = $this->pdo->prepare('INSERT INTO auth_recovery_codes (officer_id, code_hash_sha256) VALUES (?, ?)');
-        for ($i = 0; $i < 8; $i++) {
-            $code = strtoupper(bin2hex(random_bytes(4)));
-            $codes[] = $code;
-            $ins->execute([$officerId, hash('sha256', $code)]);
-        }
+        $this->pdo->prepare('UPDATE auth_totp_secrets SET is_verified = 1, last_used_time_slice = ? WHERE officer_id = ?')
+            ->execute([$matchedSlice, $officerId]);
+        $codes = $this->totp->regenerateRecoveryCodes($this->pdo, $officerId);
         $this->logAudit($officerId, $officerId, 'TOTP_ENROLLED', [], $ip);
         return $codes;
     }
@@ -442,7 +443,7 @@ final class AuthService
         $ts = $now ?? time();
         $normLogin = strtolower(trim($loginId));
         $rateKey = 'recover:' . $normLogin;
-        $this->rateLimiter->checkOrFail($rateKey, 10, 900, $ts);
+        $this->rateLimiter->checkOrFail($rateKey, 5, 900, $ts);
 
         $stmt = $this->pdo->prepare(
             'SELECT c.officer_id, c.is_enabled, o.is_active
@@ -461,7 +462,7 @@ final class AuthService
             && $this->totp->consumeRecoveryCode($this->pdo, $oid, $recoveryCode);
 
         if (!$ok) {
-            $this->rateLimiter->recordFailure($rateKey, 10, 900, $ts);
+            $this->rateLimiter->recordFailure($rateKey, 5, 900, $ts);
             throw new RuntimeException('Recovery verification failed.', 401);
         }
 

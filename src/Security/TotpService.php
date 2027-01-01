@@ -80,7 +80,7 @@ final class TotpService
 
     public function storeSecret(PDO $pdo, CryptoService $crypto, int $officerId, string $base32Secret, bool $verified = false): void
     {
-        $enc = $crypto->encrypt($base32Secret);
+        $enc = $crypto->encrypt($base32Secret, (string) $officerId);
         $stmt = $pdo->prepare(
             'INSERT INTO auth_totp_secrets (officer_id, encrypted_secret, iv_b64, tag_b64, last_used_time_slice, is_verified)
              VALUES (?, ?, ?, ?, 0, ?)
@@ -118,7 +118,7 @@ final class TotpService
         if (!is_array($row) || (int) $row['is_verified'] !== 1) {
             return false;
         }
-        $secret = $crypto->decrypt((string) $row['encrypted_secret'], (string) $row['iv_b64'], (string) $row['tag_b64']);
+        $secret = $crypto->decrypt((string) $row['encrypted_secret'], (string) $row['iv_b64'], (string) $row['tag_b64'], (string) $officerId);
         $matchedSlice = $this->verifyCodeForSecret($secret, $code, $ts);
         if ($matchedSlice === null) {
             return false;

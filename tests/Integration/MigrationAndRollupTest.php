@@ -5,10 +5,10 @@ use App\Config\Database;
 use App\Config\Migrator;
 use App\Domain\DeliverablesV3Seeder;
 use App\Domain\InstrumentEngineService;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 
 return [
-    'V4MigrationAndRollupTest::testV4SchemaMigrationAndIdempotentBackfill' => static function (): void {
+    'MigrationAndRollupTest::testV4SchemaMigrationAndIdempotentBackfill' => static function (): void {
         $pdo = Database::pdo('test');
         $dbName = Database::databaseName('test');
         $migDir = dirname(__DIR__, 2) . '/sql/migrations';
@@ -36,10 +36,10 @@ return [
             TestAssert::assertTrue($colCheck('v3_deliverables', $col), "v3_deliverables.$col missing");
         }
         foreach (['is_auto_calculated', 'row_version'] as $col) {
-            TestAssert::assertTrue($colCheck('application_instrument_rows', $col), "application_instrument_rows.$col missing");
+            TestAssert::assertTrue($colCheck('v5_cycle_section_states', $col), "v5_cycle_section_states.$col missing");
         }
 
-        // Seed canonical sections & deliverables, then run V4MigrationService::backfill()
+        // Seed canonical sections & deliverables, then run MigrationService::backfill()
         $schemaPath = dirname(__DIR__, 3) . '/.agents/skills/ched-rqat-baseline/references/ched_instrument_schema.json';
         if (file_exists($schemaPath)) {
             (new InstrumentEngineService($pdo))->seedCanonicalSections($schemaPath);
@@ -49,14 +49,14 @@ return [
             dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz'
         );
 
-        $stats1 = (new V4MigrationService($pdo))->backfill();
+        $stats1 = (new MigrationService($pdo))->backfill();
         TestAssert::assertTrue(($stats1['sb_sections'] ?? 0) >= 7, 'Must ensure SB-01..SB-07 sections exist');
         $totalMapped = (int) $pdo->query('SELECT COUNT(*) FROM v4_deliverable_criteria_map')->fetchColumn();
         TestAssert::assertTrue($totalMapped >= 140, 'Must map deliverables across BSCS/BSEMC/BSIS criteria');
 
         // Idempotent repeat
         $countBefore = (int) $pdo->query('SELECT COUNT(*) FROM v4_deliverable_criteria_map')->fetchColumn();
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
         $countAfter = (int) $pdo->query('SELECT COUNT(*) FROM v4_deliverable_criteria_map')->fetchColumn();
         TestAssert::assertSame($countBefore, $countAfter, 'V4 backfill must be idempotent');
 

@@ -109,11 +109,13 @@ $tests['BootstrapHealthTest::testHealthProbeZeroLeakOnSuccessAndFailure'] = stat
     TestAssert::assertFalse(str_contains($outFail, 'SQLSTATE'), 'Health failure must not leak SQLSTATE');
 };
 
-foreach (glob(__DIR__ . '/Integration/*Test.php') ?: [] as $testFile) {
-    $loaded = require $testFile;
-    if (is_array($loaded)) {
-        foreach ($loaded as $name => $fn) {
-            $tests[$name] = $fn;
+foreach (['Unit', 'Integration', 'Sanity'] as $tier) {
+    foreach (glob(__DIR__ . '/' . $tier . '/*Test.php') ?: [] as $testFile) {
+        $loaded = require $testFile;
+        if (is_array($loaded)) {
+            foreach ($loaded as $name => $fn) {
+                $tests[$name] = $fn;
+            }
         }
     }
 }

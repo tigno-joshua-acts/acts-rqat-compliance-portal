@@ -36,21 +36,22 @@ if (!class_exists(Migrator::class, false)) {
             $applied = [];
             foreach ($files as $file) {
                 $name = basename($file);
-                $checksum = hash_file('sha256', $file);
-                if ($checksum === false) {
-                    throw new RuntimeException('Unable to hash migration file: ' . $name);
-                }
-
-                if (isset($existing[$name])) {
-                    if (!hash_equals($existing[$name], $checksum)) {
-                        throw new RuntimeException('Checksum drift detected for migration: ' . $name);
-                    }
-                    continue;
-                }
-
                 $sql = file_get_contents($file);
                 if ($sql === false) {
                     throw new RuntimeException('Unable to read migration file: ' . $name);
+                }
+                $lfSql = str_replace("\r\n", "\n", $sql);
+                $crlfSql = str_replace("\n", "\r\n", $lfSql);
+                $rawHash = hash('sha256', $sql);
+                $lfHash = hash('sha256', $lfSql);
+                $crlfHash = hash('sha256', $crlfSql);
+
+                if (isset($existing[$name])) {
+                    $recorded = $existing[$name];
+                    if (!hash_equals($recorded, $rawHash) && !hash_equals($recorded, $lfHash) && !hash_equals($recorded, $crlfHash)) {
+                        throw new RuntimeException('Checksum drift detected for migration: ' . $name);
+                    }
+                    continue;
                 }
 
                 foreach (self::splitSqlStatements($sql) as $stmtSql) {
@@ -58,7 +59,7 @@ if (!class_exists(Migrator::class, false)) {
                 }
 
                 $ins = $pdo->prepare('INSERT INTO schema_migrations (version_name, checksum_sha256) VALUES (?, ?)');
-                $ins->execute([$name, $checksum]);
+                $ins->execute([$name, $lfHash]);
                 $applied[] = $name;
             }
 
@@ -99,6 +100,8 @@ if ((PHP_SAPI === 'cli' || (PHP_SAPI === 'cgi-fcgi' && empty($_SERVER['REQUEST_M
     foreach ($argv ?? [] as $arg) {
         if (str_starts_with($arg, '--env=')) {
             $env = substr($arg, 6);
+        } elseif (stripos($arg, 'ENV=') === 0) {
+            $env = substr($arg, 4);
         } elseif ($arg === '--reset') {
             $reset = true;
         }

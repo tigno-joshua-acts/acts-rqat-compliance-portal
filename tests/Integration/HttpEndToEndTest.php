@@ -5,13 +5,12 @@ use App\Config\Database;
 use App\Config\Env;
 use App\Config\Migrator;
 use App\Domain\DeliverablesV3Seeder;
-use App\Domain\ExistingFindingsSeeder;
 use App\Domain\Seeder;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 use App\Security\TotpService;
 
 return [
-    'V4HttpEndToEndTest::testLiveV4PasswordLoginTotpGateWorkbenchApiAndRedirects' => static function (): void {
+    'HttpEndToEndTest::testLiveV4PasswordLoginTotpGateWorkbenchApiAndRedirects' => static function (): void {
         Env::load('test');
         $pdo = Database::pdo('test');
         $dbName = Database::databaseName('test');
@@ -28,9 +27,8 @@ return [
             'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
-        ExistingFindingsSeeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/existing_rqat_seed.json');
         DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
         $port = 18099;
         $publicDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'public';

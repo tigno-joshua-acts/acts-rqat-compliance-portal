@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 
 return [
     'InstrumentExportFormatTest::testPrintPreviewRouteRendersOfficialChedTemplate' => static function (): void {
@@ -20,12 +20,11 @@ return [
             'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
-        \App\Domain\ExistingFindingsSeeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/existing_rqat_seed.json');
         \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        $v4Mig = new V4MigrationService($pdo);
+        $v4Mig = new MigrationService($pdo);
         $v4Mig->backfill();
         $v4Mig->seedStreamlinedBaseline(dirname(__DIR__, 2) . '/scripts/fixtures/v4_streamlined_seed.json.gz');
-        $ctrl = new \App\Http\V4PortalController($pdo);
+        $ctrl = new \App\Http\PortalController($pdo);
         $session = [
             'officer_id' => 1,
             'full_name' => 'Test Chair',
@@ -87,13 +86,12 @@ return [
             'c:\\2026RQAT\\.agents\\skills\\ched-rqat-baseline\\references\\psg_catalog.json',
             'tigno.joshua.acts@gmail.com'
         );
-        \App\Domain\ExistingFindingsSeeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/existing_rqat_seed.json');
         \App\Domain\DeliverablesV3Seeder::seedFromJson($pdo, dirname(__DIR__, 2) . '/scripts/fixtures/v3_deliverables_seed.json.gz');
-        $v4Mig = new V4MigrationService($pdo);
+        $v4Mig = new MigrationService($pdo);
         $v4Mig->backfill();
         $v4Mig->seedStreamlinedBaseline(dirname(__DIR__, 2) . '/scripts/fixtures/v4_streamlined_seed.json.gz');
         $pdo->exec("UPDATE v3_deliverables SET for_review_url = 'https://drive.google.com/drive/folders/test-rev-url', finalized_url = 'https://drive.google.com/drive/folders/test-fin-url' WHERE archived_at IS NULL LIMIT 1");
-        $ctrl = new \App\Http\V4PortalController($pdo);
+        $ctrl = new \App\Http\PortalController($pdo);
         $session = [
             'officer_id' => 1,
             'full_name' => 'Test Chair',

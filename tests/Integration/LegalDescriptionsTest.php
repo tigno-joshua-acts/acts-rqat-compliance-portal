@@ -2,12 +2,12 @@
 declare(strict_types=1);
 
 use App\Config\Database;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 
 return [
-    'V4LegalDescriptionsTest::testAllLegalAndAgreementDeliverablesHaveExplicitDescriptions' => static function (): void {
+    'LegalDescriptionsTest::testAllLegalAndAgreementDeliverablesHaveExplicitDescriptions' => static function (): void {
         $pdo = Database::pdo('test');
-        (new V4MigrationService($pdo))->backfill();
+        (new MigrationService($pdo))->backfill();
 
         $rows = $pdo->query(
             'SELECT doc_code, required_artifact, requirement_description

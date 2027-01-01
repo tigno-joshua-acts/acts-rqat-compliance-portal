@@ -60,13 +60,6 @@ if (!class_exists(Seeder::class, false)) {
                 "SELECT institution_id FROM institution_profile WHERE institution_code = " . $pdo->quote((string) $profile['institution_code'])
             )->fetchColumn();
 
-            $permitStmt = $pdo->prepare(
-                'INSERT IGNORE INTO statutory_permits (institution_id, permit_type, status) VALUES (?, ?, ?)'
-            );
-            foreach (['SEC', 'TCT_OR_LEASE', 'LGU_EDUC_OCCUPANCY', 'FSIC', 'SANITARY'] as $pType) {
-                $permitStmt->execute([$institutionId, $pType, 'STATUTORY_BLOCKER']);
-            }
-
             $officersSpec = [
                 ['MALIGAYA, DENNIS', 'VPAA / IQAA Chairperson', null, ['VPAA_SUPERVISED'], [['CHAIRPERSON', null]]],
                 ['ASPECTO, ABEGALE', 'VP for Student Affairs & Services', null, ['INDEPENDENT_COUNTER_SIGNER'], [['LINE_VP', null]]],
@@ -117,30 +110,6 @@ if (!class_exists(Seeder::class, false)) {
                 }
             }
 
-            $picSpecs = [
-                ['PIC-01', 'YAMSON, ROCLYN', 'ACTS-2026-LTR-001', ['Part I: LMS/ILS', 'Part II: Laboratory, Bandwidth & Digital Staging']],
-                ['PIC-02', 'CARANDANG, PEARL', 'ACTS-2026-LTR-002', ['Part II: BSCS Curriculum, OBTLPs, OBE/ISA & CQI']],
-                ['PIC-03', 'SUAREZ, ANGELO', 'ACTS-2026-LTR-003', ['Part II: BSIS Curriculum, OBTLPs, OBE/ISA & CQI']],
-                ['PIC-04', 'TIGNO, JOSHUA', 'ACTS-2026-LTR-004', ['Part II: BSEMC Curriculum, OBTLPs, OBE/ISA & IICT Secretariat QC']],
-                ['PIC-05', 'VALENZUELA, JAYVIE', 'ACTS-2026-LTR-005', ['Part II: Administration, Faculty 201 Files, Contracts & Load']],
-                ['PIC-06', 'CAINDOY, VANESSA', 'ACTS-2026-LTR-006', ['Part I: NSTP Modules & MOAs', 'Part II: Curriculum Prospectuses & Schedules']],
-                ['PIC-07', 'LUSTRE, LETTY JOY', 'ACTS-2026-LTR-007', ['Part I: CMO 22 s. 2021 Library Titles, Policies & Staffing']],
-                ['PIC-08', 'BASILLIA, MARITES', 'ACTS-2026-LTR-008', ['Part I: CMO 09 s. 2013 Guidance, RGC, Mental Health & Psychometric']],
-                ['PIC-09', 'DAVID, EFREN', 'ACTS-2026-LTR-009', ['Part I: Occupancy, FSIC, BP 344, Clinic & Security Facilities']],
-                ['PIC-10', 'AMERGO, ROVIELYN', 'ACTS-2026-LTR-010', ['Part I: SAS/CODI', 'Part II: BSOA Curriculum & OJT']],
-                ['PIC-11', 'MALIGAYA, DENNIS', 'ACTS-2026-LTR-011', ['Part I: Feasibility', 'Part II: OBE/ISA, FDP, Research & IPR']],
-                ['PIC-12', 'GAGTAN, ESTELITA', 'ACTS-2026-LTR-012', ['Part I: TOSF, School Bond, Application/Inspection Fees & Budget']],
-            ];
-
-            $picStmt = $pdo->prepare(
-                'INSERT INTO pic_deliverable_mappings (pic_code, officer_id, letter_ref, assigned_areas_json)
-                 VALUES (?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE officer_id = VALUES(officer_id), letter_ref = VALUES(letter_ref), assigned_areas_json = VALUES(assigned_areas_json)'
-            );
-            foreach ($picSpecs as [$pCode, $name, $ltr, $areas]) {
-                $picStmt->execute([$pCode, $officerIds[$name], $ltr, json_encode($areas, JSON_THROW_ON_ERROR)]);
-            }
-
             if ($pdo->query("SHOW TABLES LIKE 'psg_catalog'")->fetchColumn() !== false) {
                 (new PsgCatalogService($pdo))->seedFromJson($psgCatalogPath);
             }
@@ -171,7 +140,7 @@ if (!class_exists(Seeder::class, false)) {
             return [
                 'institutes' => count($instituteNames),
                 'officers' => count($officersSpec),
-                'pic_mappings' => count($picSpecs),
+                'pic_mappings' => 0,
                 'bootstrap_token' => $bootstrapToken,
                 'bootstrap_login_id' => strtolower(trim($bootstrapLoginId)),
             ];
@@ -206,11 +175,6 @@ if ($isCliExec) {
             $catalogPath,
             Env::get('BOOTSTRAP_ADMIN_LOGIN_ID', 'tigno.joshua.acts@gmail.com')
         );
-        $existingRes = null;
-        $existingFixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'existing_rqat_seed.json';
-        if (is_file($existingFixture) && $pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() !== false) {
-            $existingRes = ExistingFindingsSeeder::seedFromJson($pdo, $existingFixture);
-        }
         $v3Res = null;
         $v3Fixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'v3_deliverables_seed.json.gz';
         if (is_file($v3Fixture) && $pdo->query("SHOW TABLES LIKE 'v3_deliverables'")->fetchColumn() !== false) {

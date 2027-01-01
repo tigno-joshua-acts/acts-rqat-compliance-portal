@@ -9,7 +9,7 @@ use PDO;
  * Idempotent V4 backfill for SB-01..SB-07 sections, v4_status,
  * v4_deliverable_criteria_map, and application_instrument_rows rollups.
  */
-final class V4MigrationService
+final class MigrationService
 {
     private const STATUTORY_BLOCKERS = [
         ['SB-01', 11, 'SEC Corporate Registration & Amended Articles (ACTS Colleges, Est. 2008)', 'SEC Certificate + Amended Articles of Incorporation'],
@@ -31,7 +31,7 @@ final class V4MigrationService
     public function backfill(): array
     {
         $sbCount = $this->ensureStatutoryBlockerSections();
-        $rowSeedCount = $this->ensureAllInstrumentRowsExist();
+        $rowSeedCount = 0;
         $statusCount = $this->backfillDeliverableStatuses();
         $taskTypeCount = $this->backfillTaskTypes();
         $mappedCount = $this->backfillCriteriaMap();
@@ -54,16 +54,6 @@ final class V4MigrationService
             'drive_links_seeded' => $this->seedDriveLinks(),
             'officer_names_backfilled' => $this->backfillOfficerNamesAndDesignations(),
         ];
-    }
-
-    private function ensureAllInstrumentRowsExist(): int
-    {
-        $sql = "INSERT IGNORE INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated)
-                SELECT a.application_id, s.section_id, 'PENDING', 'NONE', 0
-                FROM applications a
-                CROSS JOIN instrument_sections s
-                WHERE a.program_code IN ('BSCS', 'BSEMC', 'BSIS')";
-        return $this->pdo->exec($sql) ?: 0;
     }
 
     private function ensureStatutoryBlockerSections(): int
@@ -150,30 +140,33 @@ final class V4MigrationService
             'SELECT DISTINCT program_code, section_id FROM v4_deliverable_criteria_map'
         )->fetchAll(PDO::FETCH_ASSOC);
 
-        $appIdsByProg = [];
-        foreach ($this->pdo->query("SELECT application_id, program_code FROM applications WHERE program_code IN ('BSCS','BSEMC','BSIS')")->fetchAll(PDO::FETCH_ASSOC) as $app) {
-            $appIdsByProg[(string) $app['program_code']][] = (int) $app['application_id'];
-        }
+        $cycleSvc = new CycleService($this->pdo);
+        $defaultCycle = $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $defaultCycle['cycle_id'];
+        $part1CycleId = $cycleSvc->part1SourceCycleId($defaultCycle);
 
+        $secPartStmt = $this->pdo->prepare('SELECT part_type FROM instrument_sections WHERE section_id = ?');
         $delivStmt = $this->pdo->prepare(
             'SELECT d.v4_status
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
-             WHERE m.program_code = ? AND m.section_id = ? AND d.archived_at IS NULL'
+             WHERE m.program_code = ? AND m.section_id = ? AND d.cycle_id = ? AND d.archived_at IS NULL'
         );
         $upsertStmt = $this->pdo->prepare(
-            "INSERT INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated)
-             VALUES (?, ?, ?, 'NONE', 1)
+            "INSERT INTO v5_cycle_section_states (cycle_id, program_code, section_id, status, is_auto_calculated, row_version)
+             VALUES (?, ?, ?, ?, 1, 1)
              ON DUPLICATE KEY UPDATE
-                status = VALUES(status),
-                is_auto_calculated = 1"
+                status = IF(is_auto_calculated = 1, VALUES(status), status),
+                row_version = row_version + 1"
         );
 
         $updated = 0;
         foreach ($rows as $pair) {
             $prog = (string) $pair['program_code'];
             $secId = (int) $pair['section_id'];
-            $delivStmt->execute([$prog, $secId]);
+            $secPartStmt->execute([$secId]);
+            $targetCycleId = ((string) $secPartStmt->fetchColumn() === 'PART_I') ? $part1CycleId : $cycleId;
+            $delivStmt->execute([$prog, $secId, $targetCycleId]);
             $statuses = $delivStmt->fetchAll(PDO::FETCH_COLUMN);
             if ($statuses === []) {
                 continue;
@@ -189,10 +182,8 @@ final class V4MigrationService
                 }
             }
             $targetStatus = $allFinal ? 'COMPLIED' : ($anyActive ? 'IN_PROGRESS' : 'PENDING');
-            foreach ($appIdsByProg[$prog] ?? [] as $appId) {
-                $upsertStmt->execute([$appId, $secId, $targetStatus]);
-                $updated++;
-            }
+            $upsertStmt->execute([$targetCycleId, $prog, $secId, $targetStatus]);
+            $updated++;
         }
         return $updated;
     }
@@ -217,6 +208,10 @@ final class V4MigrationService
 
     private function seedInitialInsights(): int
     {
+        if ($this->pdo->query("SHOW TABLES LIKE 'capa_findings'")->fetchColumn() === false
+            || $this->pdo->query("SHOW TABLES LIKE 'rqat_evaluations'")->fetchColumn() === false) {
+            return 0;
+        }
         $existing = (int) $this->pdo->query('SELECT COUNT(*) FROM v4_deliverable_comments')->fetchColumn();
         if ($existing > 0) {
             return 0;
@@ -711,14 +706,15 @@ final class V4MigrationService
             $sectionMap[(string) $row['section_code']] = (int) $row['section_id'];
         }
 
+        $defaultCycleId = (int) ($this->pdo->query('SELECT cycle_id FROM compliance_cycles ORDER BY is_default DESC, cycle_id ASC LIMIT 1')->fetchColumn() ?: 1);
         $upsertStmt = $this->pdo->prepare(
             "INSERT INTO v3_deliverables (
-                deliverable_key, ltr_code, item_code, eval_area, finding_summary,
+                cycle_id, deliverable_key, ltr_code, item_code, eval_area, finding_summary,
                 required_artifact, requirement_description, doc_code, eval_citation,
                 program_scope, task_type, lead_officer_id, co_owner_officer_id,
                 joint_role_hint, target_gate_date,
                 for_review_url, for_review_drive_id, finalized_url, finalized_drive_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 ltr_code = VALUES(ltr_code),
                 item_code = VALUES(item_code),
@@ -740,7 +736,7 @@ final class V4MigrationService
                 finalized_drive_id = VALUES(finalized_drive_id)"
         );
 
-        $idLookup = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE deliverable_key = ? LIMIT 1');
+        $idLookup = $this->pdo->prepare('SELECT deliverable_id FROM v3_deliverables WHERE cycle_id = ? AND deliverable_key = ? LIMIT 1');
         $delMapStmt = $this->pdo->prepare('DELETE FROM v4_deliverable_criteria_map WHERE deliverable_id = ?');
         $insMapStmt = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, section_id, program_code) VALUES (?, ?, ?)');
         $chkInsightStmt = $this->pdo->prepare("SELECT COUNT(*) FROM v4_deliverable_comments WHERE deliverable_id = ? AND tag IN ('Review Insight', 'Blocker / Issue') AND archived_at IS NULL");
@@ -763,6 +759,7 @@ final class V4MigrationService
             $coId = $coName !== '' ? ($officerMap[$coName] ?? null) : null;
 
             $upsertStmt->execute([
+                $defaultCycleId,
                 $key,
                 (string) ($d['ltr_code'] ?? ''),
                 (string) ($d['item_code'] ?? ''),
@@ -785,7 +782,7 @@ final class V4MigrationService
             ]);
             $delivCount++;
 
-            $idLookup->execute([$key]);
+            $idLookup->execute([$defaultCycleId, $key]);
             $did = (int) ($idLookup->fetchColumn() ?: 0);
             if ($did <= 0) {
                 continue;

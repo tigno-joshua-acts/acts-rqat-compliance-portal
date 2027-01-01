@@ -8,7 +8,7 @@ use PDO;
 /**
  * Lightweight MySQL/MariaDB 15s heartbeat presence tracker (45s active window).
  */
-final class V4PresenceService
+final class PresenceService
 {
     public const ACTIVE_WINDOW_SECONDS = 45;
 
