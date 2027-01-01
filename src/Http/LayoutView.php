@@ -67,11 +67,15 @@ final class LayoutView
             ? '<div class="app-shell">' . $sidebar . '<div class="main-wrap"><main id="main-content" class="main-content" tabindex="-1">' . $bodyHtml . '</main>' . $footerHtml . '</div></div>'
             : '<main id="main-content" class="auth-main">' . $bodyHtml . '</main>' . $footerHtml;
 
+        $pubDir = dirname(__DIR__, 2) . '/public/assets';
+        $cssV = (int) @filemtime($pubDir . '/app.css');
+        $jsV = (int) @filemtime($pubDir . '/app.js');
+
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>' . self::e($title) . ' — ACTS Colleges RQAT Compliance Portal</title>'
             . '<link rel="icon" type="image/png" href="/assets/acts-seal.png">'
-            . '<link rel="stylesheet" href="/assets/app.css">'
+            . '<link rel="stylesheet" href="/assets/app.css?v=' . $cssV . '">'
             . '</head><body' . $bodyCls . '>'
             . '<a class="visually-hidden-focusable" href="#main-content">Skip to main content</a>'
             . '<header class="topbar"><div class="brand-lockup">' . $navToggle
@@ -80,7 +84,7 @@ final class LayoutView
             . '<div class="brand-sub">Asian Christian Technological School and Colleges, Inc. (Est. 2008) &bull; BSCS, BSEMC &amp; BSIS</div></div></div>'
             . $userBar . '</header>'
             . $shellBody
-            . '<script type="module" src="/assets/app.js"></script>'
+            . '<script type="module" src="/assets/app.js?v=' . $jsV . '"></script>'
             . '</body></html>';
     }
 

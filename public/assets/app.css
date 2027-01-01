@@ -2171,7 +2171,7 @@ select.form-select[multiple] {
 .trk-area-prog { min-width: 155px; }
 
 /* Official CHED-NCR Evaluation Tool & Personal Checklist Print / Preview */
-@page { size: 11in 8.5in; margin: 10mm; }
+@page { margin: 10mm; }
 .ched-print-wrap { display: flex; flex-direction: column; gap: 0.95rem; }
 .print-toolbar {
   position: sticky; top: 0.5rem; z-index: 20;
@@ -2343,9 +2343,13 @@ select.form-select[multiple] {
 .binder-toggle-btn { font-size: 0.72rem; }
 .ched-print-sheet.is-cover-hidden .binder-cover-page { display: none !important; }
 .ched-print-sheet.is-toc-hidden .binder-master-toc-page { display: none !important; }
+.ched-print-sheet.is-sections-hidden .binder-section-title-page,
 .ched-print-sheet.is-sections-hidden .binder-section-page { display: none !important; }
 .ched-print-sheet.is-spines-hidden .binder-spines-page { display: none !important; }
 .ched-print-sheet.is-tabs-hidden .binder-tabs-page { display: none !important; }
+.ched-print-sheet.is-qr-hidden .binder-qr-col { display: none !important; }
+.binder-qr-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.binder-qr-wrap svg { width: 52px; height: 52px; display: block; margin: 0 auto; }
 .binder-cover-page { margin-bottom: 1.5rem; }
 .binder-cover-frame {
   border: 2.5px solid #0b2e59; border-radius: 6px; padding: 2.2rem 2rem;
@@ -2371,14 +2375,28 @@ select.form-select[multiple] {
 .binder-sec-title { margin: 0.15rem 0 0; font-size: 16px; font-weight: 800; color: #0b2e59; }
 .binder-toc-heading { margin: 0 0 0.3rem; font-size: 15px; font-weight: 800; color: #0b2e59; }
 .binder-tab-badge { background: #0b2e59; color: #fff; font-weight: 800; font-size: 11px; padding: 0.3rem 0.65rem; border-radius: 4px; white-space: nowrap; }
-.binder-sec-meta-bar { display: flex; justify-content: space-between; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 0.4rem 0.65rem; border-radius: 4px; font-size: 10.5px; }
-.binder-check-cell { font-weight: 800; font-size: 11px; white-space: nowrap; }
-.binder-master-toc-page, .binder-section-page, .binder-spines-page, .binder-tabs-page { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px dashed #cbd5e1; }
+.binder-sec-meta-bar { display: flex; justify-content: space-between; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 0.45rem 0.7rem; border-radius: 4px; font-size: 10.5px; }
+.binder-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.binder-table thead th { background: #0b2e59 !important; color: #ffffff !important; border-color: #0b2e59; font-weight: 700; padding: 0.36rem 0.38rem; }
+.binder-table td { vertical-align: top; padding: 0.34rem 0.38rem; word-wrap: break-word; overflow-wrap: anywhere; }
+.binder-table td.binder-center, .binder-table th.binder-center { text-align: center !important; vertical-align: middle; }
+.binder-table tbody tr:nth-child(even) { background: #f8fafc; }
+.binder-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
+.binder-check-cell { font-weight: 800; font-size: 10.5px; white-space: nowrap; }
+.binder-pill-ok { display: inline-block; padding: 0.14rem 0.42rem; border-radius: 4px; background: #dcfce7; color: #166534; border: 1px solid #86efac; font-weight: 800; font-size: 9.5px; }
+.binder-pill-no { display: inline-block; padding: 0.14rem 0.42rem; border-radius: 4px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; font-weight: 700; font-size: 9.5px; }
+.binder-sec-cover-frame {
+  border: 2px solid #0b2e59; border-radius: 6px; padding: 2rem 1.85rem;
+  min-height: 760px; display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 35%, #ffffff 100%);
+}
+.binder-sec-cover-title { font-size: 22px; font-weight: 800; color: #0b2e59; margin: 0.35rem 0 0.65rem; }
+.binder-master-toc-page, .binder-section-title-page, .binder-section-page, .binder-spines-page, .binder-tabs-page { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px dashed #cbd5e1; }
 .binder-spines-grid { display: flex; gap: 1.5rem; align-items: stretch; margin-top: 1rem; flex-wrap: wrap; }
 .binder-spine-box {
   border: 1.5px dashed #0b2e59; border-radius: 4px; padding: 1rem 0.6rem;
   display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  text-align: center; min-height: 460px; background: #f8fafc;
+  text-align: center; min-height: 460px; background: #f8fafc; break-inside: avoid; page-break-inside: avoid;
 }
 .binder-spine-box.is-2in { width: 150px; }
 .binder-spine-box.is-3in { width: 220px; }
@@ -2389,15 +2407,16 @@ select.form-select[multiple] {
 .binder-tabs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; margin-top: 0.85rem; }
 .binder-tab-cut {
   border: 1.5px dashed #0b2e59; border-radius: 4px; padding: 0.45rem 0.55rem;
-  text-align: center; background: #fff;
+  text-align: center; background: #fff; break-inside: avoid; page-break-inside: avoid;
 }
 .binder-tab-num { font-size: 9px; font-weight: 800; color: #1e40af; text-transform: uppercase; }
 .binder-tab-title { font-size: 11px; font-weight: 800; color: #0b2e59; margin: 0.1rem 0; }
 .binder-tab-sub { font-size: 8.5px; color: #64748b; }
 @media print {
   .binder-page-break { page-break-before: always; break-before: page; margin-top: 0 !important; padding-top: 0 !important; border-top: none !important; }
-  .binder-cover-frame { min-height: 92vh; }
-  .binder-tab-badge, .binder-pill-tag, .binder-cover-frame, .binder-sec-meta-bar, .binder-spine-box {
+  .binder-cover-frame, .binder-sec-cover-frame { min-height: 92vh; }
+  .binder-table thead th, .binder-table tbody tr:nth-child(even), .binder-pill-ok, .binder-pill-no,
+  .binder-tab-badge, .binder-pill-tag, .binder-cover-frame, .binder-sec-cover-frame, .binder-sec-meta-bar, .binder-spine-box {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
