@@ -125,9 +125,33 @@ function resetWizardModal(modal) {
   const s1 = modal.querySelector('[data-wiz-step="1"]');
   const s2 = modal.querySelector('[data-wiz-step="2"]');
   const err = modal.querySelector('[data-wiz-err]');
+  const sum = modal.querySelector('[data-wiz-summary]');
   if (s1) s1.hidden = false;
   if (s2) s2.hidden = true;
   if (err) { err.hidden = true; err.textContent = ''; }
+  if (sum) sum.innerHTML = '';
+  const upd1 = modal.querySelector('#upd-step-1');
+  const upd2 = modal.querySelector('#upd-step-2');
+  const updErr = modal.querySelector('#upd-err');
+  const updSum = modal.querySelector('#upd-summary');
+  if (upd1) upd1.hidden = false;
+  if (upd2) upd2.hidden = true;
+  if (updErr) { updErr.hidden = true; updErr.textContent = ''; }
+  if (updSum) updSum.innerHTML = '';
+}
+
+function resetModalForms(modal) {
+  if (!modal) return;
+  modal.querySelectorAll('form').forEach((f) => f.reset());
+  modal.querySelectorAll('details[open]').forEach((d) => d.removeAttribute('open'));
+  modal.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
+    const inp = document.getElementById(btn.getAttribute('data-toggle-pw') || '');
+    if (inp) inp.type = 'password';
+    btn.textContent = 'Show';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', 'Show password');
+  });
+  resetWizardModal(modal);
 }
 
 let lastModalOpener = null;
@@ -154,7 +178,7 @@ function openModal(modal, opener = null, focusTarget = null) {
 function closeAllModals() {
   document.querySelectorAll('.modal-backdrop, .wizard-modal-backdrop').forEach((m) => {
     m.hidden = true;
-    resetWizardModal(m);
+    resetModalForms(m);
   });
   if (lastModalOpener && document.contains(lastModalOpener) && typeof lastModalOpener.focus === 'function') {
     lastModalOpener.focus();
@@ -235,7 +259,7 @@ document.addEventListener('click', (event) => {
   if (openModalBtn) {
     const target = document.getElementById(openModalBtn.getAttribute('data-open-modal') || '');
     if (target) {
-      resetWizardModal(target);
+      resetModalForms(target);
       openModal(target, openModalBtn);
     }
     return;

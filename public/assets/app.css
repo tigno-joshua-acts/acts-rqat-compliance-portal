@@ -758,6 +758,9 @@ a:hover { text-decoration: underline; color: var(--acts-royal-hover); }
   gap: 0.25rem;
 }
 
+.insight-item[hidden],
+[hidden] { display: none !important; }
+
 .insight-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; font-size: 0.77rem; }
 
 .insight-author { font-weight: 700; color: var(--text); }
