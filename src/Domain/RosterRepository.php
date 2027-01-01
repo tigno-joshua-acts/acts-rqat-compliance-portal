@@ -19,12 +19,32 @@ final class RosterRepository
         return $this->pdo->query('SELECT institute_id, code, name FROM institutes ORDER BY code')->fetchAll();
     }
 
+    public static function formatFormalName(array $officer): string
+    {
+        $first = trim((string) ($officer['first_name'] ?? ''));
+        $last = trim((string) ($officer['last_name'] ?? ''));
+        if ($first === '' && $last === '') {
+            return trim((string) ($officer['full_name'] ?? ''));
+        }
+        $parts = array_values(array_filter([
+            trim((string) ($officer['honorific'] ?? '')),
+            $first,
+            trim((string) ($officer['middle_name'] ?? '')),
+            $last,
+        ], static fn (string $v): bool => $v !== ''));
+        $name = strtoupper(implode(' ', $parts));
+        $creds = trim((string) ($officer['credentials'] ?? ''));
+        return $creds !== '' ? $name . ', ' . $creds : $name;
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
     public function listOfficersWithRoles(): array
     {
-        $sql = 'SELECT o.officer_id, o.full_name, o.institutional_title, o.dual_hat_conflict_keys, o.is_active,
+        $sql = 'SELECT o.officer_id, o.full_name, o.first_name, o.middle_name, o.last_name,
+                       o.honorific, o.credentials, o.institutional_title, o.committee_designation,
+                       o.dual_hat_conflict_keys, o.is_active,
                        i.code AS institute_code, c.login_id, c.is_enabled AS credential_enabled
                 FROM officers o
                 LEFT JOIN institutes i ON i.institute_id = o.institute_id
@@ -54,7 +74,14 @@ final class RosterRepository
             $result[] = [
                 'officer_id' => $oid,
                 'full_name' => (string) $row['full_name'],
+                'first_name' => (string) ($row['first_name'] ?? ''),
+                'middle_name' => (string) ($row['middle_name'] ?? ''),
+                'last_name' => (string) ($row['last_name'] ?? ''),
+                'honorific' => (string) ($row['honorific'] ?? ''),
+                'credentials' => (string) ($row['credentials'] ?? ''),
+                'formal_name' => self::formatFormalName($row),
                 'institutional_title' => (string) $row['institutional_title'],
+                'committee_designation' => (string) ($row['committee_designation'] ?? ''),
                 'institute_code' => $row['institute_code'],
                 'dual_hat_conflict_keys' => is_array($conflictKeys) ? $conflictKeys : [],
                 'is_active' => (int) $row['is_active'] === 1,
@@ -142,12 +169,34 @@ final class RosterRepository
         string $institutionalTitle,
         ?int $instituteId,
         array $roleCodes,
-        array $dualHatKeys = []
+        array $dualHatKeys = [],
+        string $firstName = '',
+        string $middleName = '',
+        string $lastName = '',
+        string $honorific = '',
+        string $credentials = '',
+        string $committeeDesignation = ''
     ): int {
+        $f = trim($firstName);
+        $m = trim($middleName);
+        $l = trim($lastName);
         $cleanName = trim($fullName);
+        if ($cleanName === '' && $f !== '' && $l !== '') {
+            $cleanName = strtoupper($l . ', ' . $f);
+        } elseif ($cleanName !== '' && $f === '' && $l === '') {
+            if (str_contains($cleanName, ',')) {
+                [$lp, $fp] = array_pad(explode(',', $cleanName, 2), 2, '');
+                $l = trim($lp);
+                $f = trim($fp);
+            } else {
+                $parts = preg_split('/\s+/', $cleanName) ?: [];
+                $l = count($parts) > 1 ? (string) array_pop($parts) : $cleanName;
+                $f = trim(implode(' ', $parts));
+            }
+        }
         $cleanTitle = trim($institutionalTitle);
         if ($cleanName === '' || $cleanTitle === '') {
-            throw new \RuntimeException('Full name and institutional title are required.', 422);
+            throw new \RuntimeException('First name, last name, and institutional title are required.', 422);
         }
         if ($this->findOfficerByName($cleanName) !== null) {
             throw new \RuntimeException('An officer with that full name already exists.', 422);
@@ -161,12 +210,18 @@ final class RosterRepository
         $this->pdo->beginTransaction();
         try {
             $ins = $this->pdo->prepare(
-                'INSERT INTO officers (full_name, institutional_title, institute_id, dual_hat_conflict_keys, is_active)
-                 VALUES (?, ?, ?, ?, 1)'
+                'INSERT INTO officers (full_name, first_name, middle_name, last_name, honorific, credentials, institutional_title, committee_designation, institute_id, dual_hat_conflict_keys, is_active)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
             );
             $ins->execute([
                 $cleanName,
+                $f,
+                $m,
+                $l,
+                trim($honorific),
+                trim($credentials),
                 $cleanTitle,
+                trim($committeeDesignation),
                 $instituteId !== null && $instituteId > 0 ? $instituteId : null,
                 json_encode($cleanKeys, JSON_THROW_ON_ERROR),
             ]);
@@ -184,5 +239,30 @@ final class RosterRepository
             $this->pdo->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function updateOfficerProfile(int $officerId, array $data): void
+    {
+        $first = trim((string) ($data['first_name'] ?? ''));
+        $middle = trim((string) ($data['middle_name'] ?? ''));
+        $last = trim((string) ($data['last_name'] ?? ''));
+        $honorific = trim((string) ($data['honorific'] ?? ''));
+        $credentials = trim((string) ($data['credentials'] ?? ''));
+        $instTitle = trim((string) ($data['institutional_title'] ?? ''));
+        $commDesig = trim((string) ($data['committee_designation'] ?? ''));
+        if ($first === '' || $last === '' || $instTitle === '') {
+            throw new \RuntimeException('First name, last name, and institutional title are required.', 422);
+        }
+        $canonicalFull = strtoupper($last . ', ' . $first);
+        $upd = $this->pdo->prepare(
+            'UPDATE officers
+             SET full_name = ?, first_name = ?, middle_name = ?, last_name = ?,
+                 honorific = ?, credentials = ?, institutional_title = ?, committee_designation = ?
+             WHERE officer_id = ?'
+        );
+        $upd->execute([$canonicalFull, $first, $middle, $last, $honorific, $credentials, $instTitle, $commDesig, $officerId]);
     }
 }
