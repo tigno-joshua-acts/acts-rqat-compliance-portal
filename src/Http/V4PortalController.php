@@ -1176,6 +1176,43 @@ final class V4PortalController
             . '<div><strong>Date Assembled:</strong> ___________________</div>'
             . '</div></div></section>';
 
+        $masterMax = ['tab' => 4, 'code' => 12, 'title' => 24, 'filed' => 5, 'in_binder' => 9];
+        $secMax = ['num' => 2, 'in_binder' => 9, 'code' => 10, 'req' => 45, 'pic' => 8, 'status' => 6, 'qr' => 9];
+        foreach ($sections as $sec) {
+            $masterMax['tab'] = max($masterMax['tab'], strlen('Tab ' . $sec['tab_num']));
+            $masterMax['code'] = max($masterMax['code'], strlen((string) $sec['section_code']));
+            $masterMax['title'] = max($masterMax['title'], strlen((string) $sec['area_label'] . ' — ' . (string) $sec['title']));
+            $masterMax['filed'] = max($masterMax['filed'], strlen($sec['in_binder_count'] . ' / ' . $sec['total_count']));
+            $secMax['num'] = max($secMax['num'], strlen((string) count($sec['items'])));
+            foreach ($sec['items'] as $item) {
+                $c = (string) ($item['doc_code'] ?: $item['item_code'] ?? '');
+                $t = (string) ($item['required_artifact'] ?? '');
+                $d = trim((string) ($item['requirement_description'] ?? ''));
+                $p = (string) ($item['lead_name'] ?? '');
+                $s = (string) ($item['v4_status'] ?? 'Not Started');
+                $secMax['code'] = max($secMax['code'], strlen($c));
+                $secMax['req'] = max($secMax['req'], strlen($t) + ($d !== '' ? (int) ceil(strlen($d) * 0.5) : 0));
+                $secMax['pic'] = max($secMax['pic'], strlen($p));
+                $secMax['status'] = max($secMax['status'], strlen($s));
+            }
+        }
+        $masterW = $this->computeBinderColumnWidths([
+            'tab' => ['chars' => $masterMax['tab'], 'min' => 6.0, 'max' => 9.0],
+            'code' => ['chars' => $masterMax['code'], 'min' => 14.0, 'max' => 24.0],
+            'title' => ['chars' => $masterMax['title'], 'min' => 46.0, 'max' => 64.0],
+            'filed' => ['chars' => $masterMax['filed'], 'min' => 7.0, 'max' => 10.0],
+            'in_binder' => ['chars' => $masterMax['in_binder'], 'min' => 8.0, 'max' => 11.0],
+        ], 'title');
+        $secW = $this->computeBinderColumnWidths([
+            'num' => ['chars' => $secMax['num'], 'min' => 3.5, 'max' => 5.0],
+            'in_binder' => ['chars' => $secMax['in_binder'], 'min' => 7.5, 'max' => 10.0],
+            'code' => ['chars' => $secMax['code'], 'min' => 8.5, 'max' => 14.0],
+            'req' => ['chars' => $secMax['req'], 'min' => 42.0, 'max' => 58.0],
+            'pic' => ['chars' => $secMax['pic'], 'min' => 10.0, 'max' => 16.0],
+            'status' => ['chars' => $secMax['status'], 'min' => 7.5, 'max' => 11.0],
+            'qr' => ['chars' => $secMax['qr'], 'min' => 7.5, 'max' => 10.0],
+        ], 'req');
+
         $masterRows = '';
         foreach ($sections as $sec) {
             $allFiled = $sec['total_count'] > 0 && $sec['in_binder_count'] >= $sec['total_count'];
@@ -1196,7 +1233,11 @@ final class V4PortalController
             . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
             . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
             . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-            . '<th class="binder-center" style="width:48px">Tab</th><th class="binder-center" style="width:98px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th class="binder-center" style="width:52px">Filed</th><th class="binder-center binder-inbinder-col" style="width:58px">In Binder</th>'
+            . '<th class="binder-center" style="width:' . $masterW['tab'] . '%">Tab</th>'
+            . '<th class="binder-center" style="width:' . $masterW['code'] . '%">Section Code</th>'
+            . '<th style="width:' . $masterW['title'] . '%">Part &rarr; Area &rarr; Criterion</th>'
+            . '<th class="binder-center" style="width:' . $masterW['filed'] . '%">Filed</th>'
+            . '<th class="binder-center binder-inbinder-col" style="width:' . $masterW['in_binder'] . '%">In Binder</th>'
             . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
             . '</section>';
 
@@ -1285,7 +1326,13 @@ final class V4PortalController
                 . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
                 . '</div>'
                 . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
-                . '<th class="binder-center" style="width:24px">#</th><th class="binder-center binder-inbinder-col" style="width:52px">In Binder</th><th class="binder-center" style="width:64px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th class="binder-center" style="width:76px">Lead PIC</th><th class="binder-center ched-status-tag" style="width:56px">Status</th><th class="binder-center binder-qr-col" style="width:58px">Record QR</th>'
+                . '<th class="binder-center" style="width:' . $secW['num'] . '%">#</th>'
+                . '<th class="binder-center binder-inbinder-col" style="width:' . $secW['in_binder'] . '%">In Binder</th>'
+                . '<th class="binder-center" style="width:' . $secW['code'] . '%">Doc / Task Code</th>'
+                . '<th style="width:' . $secW['req'] . '%">Requirement / Exhibit &amp; Description</th>'
+                . '<th class="binder-center" style="width:' . $secW['pic'] . '%">Lead PIC</th>'
+                . '<th class="binder-center ched-status-tag" style="width:' . $secW['status'] . '%">Status</th>'
+                . '<th class="binder-center binder-qr-col" style="width:' . $secW['qr'] . '%">Record QR</th>'
                 . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
                 . '</section>';
         }
@@ -1326,6 +1373,55 @@ final class V4PortalController
             . '</div></div></div>';
 
         return LayoutView::render('Physical Printing Toolkit — ' . $prog . ' (' . $part . ')', $sheet, $session);
+    }
+
+    /**
+     * Computes uniform, data-driven percentage column widths summing to 100.0%.
+     *
+     * @param array<string, array{chars: int, min: float, max: float}> $specs
+     * @return array<string, float>
+     */
+    private function computeBinderColumnWidths(array $specs, string $primaryKey): array
+    {
+        $totalChars = 0;
+        foreach ($specs as $s) {
+            $totalChars += max(1, (int) $s['chars']);
+        }
+        $widths = [];
+        foreach ($specs as $k => $s) {
+            $raw = (max(1, (int) $s['chars']) / max(1, $totalChars)) * 100.0;
+            $widths[$k] = max((float) $s['min'], min((float) $s['max'], $raw));
+        }
+        for ($iter = 0; $iter < 6; $iter++) {
+            $diff = 100.0 - array_sum($widths);
+            if (abs($diff) < 0.05) {
+                break;
+            }
+            $flexKeys = [];
+            foreach ($specs as $k => $s) {
+                if (($diff > 0 && $widths[$k] < $s['max'] - 0.01) || ($diff < 0 && $widths[$k] > $s['min'] + 0.01)) {
+                    $flexKeys[] = $k;
+                }
+            }
+            if ($flexKeys === []) {
+                break;
+            }
+            $flexSum = 0.0;
+            foreach ($flexKeys as $k) {
+                $flexSum += $widths[$k];
+            }
+            foreach ($flexKeys as $k) {
+                $share = $flexSum > 0 ? ($widths[$k] / $flexSum) : (1.0 / count($flexKeys));
+                $widths[$k] = max((float) $specs[$k]['min'], min((float) $specs[$k]['max'], $widths[$k] + $diff * $share));
+            }
+        }
+        foreach ($widths as $k => $w) {
+            $widths[$k] = round($w, 1);
+        }
+        if (isset($widths[$primaryKey])) {
+            $widths[$primaryKey] = round($widths[$primaryKey] + (100.0 - array_sum($widths)), 1);
+        }
+        return $widths;
     }
 
     /**
