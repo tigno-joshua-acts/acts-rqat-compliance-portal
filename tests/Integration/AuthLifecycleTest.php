@@ -97,11 +97,12 @@ return [
         TestAssert::assertTrue($pearl !== null);
         $pTok = $auth->issueToken((int) $pearl['officer_id'], 'pearl.personal@gmail.com', 'ACTIVATE', $login2['officer_id'], 3600, '127.0.0.1');
         $pEnroll = $auth->beginActivationEnrollment($pTok);
-        $auth->completeActivation($pTok, 'PearlSecret!2026', $totp->codeAt($pEnroll['base32_secret'], $now + 150), '127.0.0.1', $now + 150);
+        TestAssert::assertFalse($pEnroll['totp_required'], 'PIC activation should not require TOTP by default');
+        $auth->completeActivation($pTok, 'PearlSecret!2026', '', '127.0.0.1', $now + 150);
 
         $auth->deactivateOfficer((int) $pearl['officer_id'], $login2['officer_id'], '127.0.0.1');
-        TestAssert::assertThrows(RuntimeException::class, static function () use ($auth, $totp, $pEnroll, $now): void {
-            $auth->login('pearl.personal@gmail.com', 'PearlSecret!2026', $totp->codeAt($pEnroll['base32_secret'], $now + 180), '127.0.0.1', $now + 180);
+        TestAssert::assertThrows(RuntimeException::class, static function () use ($auth, $now): void {
+            $auth->loginPasswordOnly('pearl.personal@gmail.com', 'PearlSecret!2026', '127.0.0.1', $now + 180);
         });
         TestAssert::assertTrue($repo->findOfficerById((int) $pearl['officer_id']) !== null, 'Deactivated officer record must remain for audit history');
     },
