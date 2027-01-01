@@ -194,6 +194,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('click', (event) => {
   if (event.target.closest('[data-print-page]')) {
+    document.dispatchEvent(new CustomEvent('rqat:sync-print-layout'));
     window.print();
     return;
   }
@@ -829,8 +830,14 @@ document.addEventListener('submit', async (e) => {
   };
 
   applyPageLayout();
+  document.querySelectorAll('[data-print-toggle]').forEach((t) => {
+    const key = t.getAttribute('data-print-toggle');
+    if (key) sheet.classList.toggle(`is-${key}-hidden`, !t.checked);
+  });
   paperSel?.addEventListener('change', applyPageLayout);
   orientSel?.addEventListener('change', applyPageLayout);
+  window.addEventListener('beforeprint', applyPageLayout);
+  document.addEventListener('rqat:sync-print-layout', applyPageLayout);
 
   document.addEventListener('click', (e) => {
     document.querySelectorAll('.print-customize-menu[open]').forEach((menu) => {

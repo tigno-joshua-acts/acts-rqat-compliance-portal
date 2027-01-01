@@ -7,6 +7,7 @@ use App\Domain\V4DashboardService;
 use App\Domain\V4EvaluationService;
 use App\Domain\V4PresenceService;
 use App\Domain\V4TrackerService;
+use App\Security\QrSvgRenderer;
 use App\Security\V4Rbac;
 use PDO;
 use RuntimeException;
@@ -1132,7 +1133,8 @@ final class V4PortalController
             ['attr' => 'data-print-toggle="spines"', 'label' => 'Include Spine Labels (2&quot; &amp; 3&quot;)', 'checked' => true],
             ['attr' => 'data-print-toggle="tabs"', 'label' => 'Include Divider Tab Strips', 'checked' => true],
             ['attr' => 'data-print-toggle="desc"', 'label' => 'Show Descriptions', 'checked' => true],
-            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => true],
+            ['attr' => 'data-print-toggle="qr"', 'label' => 'Show QR Codes (Official Records)', 'checked' => true],
+            ['attr' => 'data-print-toggle="links"', 'label' => 'Show Drive Links', 'checked' => false],
             ['attr' => 'data-print-toggle="status-tags"', 'label' => 'Show Status Tags', 'checked' => true],
         ]);
 
@@ -1176,13 +1178,13 @@ final class V4PortalController
         $masterRows = '';
         foreach ($sections as $sec) {
             $allFiled = $sec['total_count'] > 0 && $sec['in_binder_count'] >= $sec['total_count'];
-            $boxMark = $allFiled ? '&#9745;' : '&#9744;';
+            $boxMark = $allFiled ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-pill-no">&#9744; NO</span>';
             $masterRows .= '<tr>'
-                . '<td class="num-cell"><strong>Tab ' . $sec['tab_num'] . '</strong></td>'
-                . '<td><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
+                . '<td class="binder-center"><strong>Tab ' . $sec['tab_num'] . '</strong></td>'
+                . '<td class="binder-center"><span class="mono-code">' . LayoutView::e($sec['section_code']) . '</span></td>'
                 . '<td><strong>' . LayoutView::e($sec['area_label']) . '</strong> &mdash; ' . LayoutView::e($sec['title']) . '</td>'
-                . '<td class="num-cell">' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</td>'
-                . '<td class="num-cell binder-check-cell">' . $boxMark . '</td>'
+                . '<td class="binder-center"><strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</strong></td>'
+                . '<td class="binder-center binder-check-cell">' . $boxMark . '</td>'
                 . '</tr>';
         }
         $masterTocPage = '<section class="binder-master-toc-page binder-page-break">'
@@ -1192,8 +1194,8 @@ final class V4PortalController
             . '</div>'
             . '<h2 class="binder-toc-heading">Master Binder Table of Contents</h2>'
             . '<p class="muted-sm">Check each section off after verifying that all printed documentary exhibits and administrative proofs are physically filed behind the corresponding numbered divider tab.</p>'
-            . '<table class="ched-eval-table mt-sm"><thead><tr>'
-            . '<th style="width:68px">Tab</th><th style="width:120px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th style="width:82px">Filed</th><th style="width:66px">In Binder</th>'
+            . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
+            . '<th class="binder-center" style="width:54px">Tab</th><th class="binder-center" style="width:115px">Section Code</th><th>Part &rarr; Area &rarr; Criterion</th><th class="binder-center" style="width:58px">Filed</th><th class="binder-center" style="width:68px">In Binder</th>'
             . '</tr></thead><tbody>' . $masterRows . '</tbody></table>'
             . '</section>';
 
@@ -1213,33 +1215,67 @@ final class V4PortalController
             $seq = 1;
             foreach ($sec['items'] as $item) {
                 $ib = !empty($item['in_binder']);
-                $chkGlyph = $ib ? '&#9745; YES' : '&#9744; NO';
+                $chkGlyph = $ib ? '<span class="binder-pill-ok">&#9745; YES</span>' : '<span class="binder-pill-no">&#9744; NO</span>';
                 $code = LayoutView::e((string) ($item['doc_code'] ?: $item['item_code'] ?? ''));
                 $title = LayoutView::e((string) ($item['required_artifact'] ?? ''));
                 $desc = trim((string) ($item['requirement_description'] ?? ''));
                 $url = trim((string) ($item['finalized_url'] ?: $item['for_review_url'] ?: ''));
                 $status = LayoutView::e((string) ($item['v4_status'] ?? 'Not Started'));
                 $pic = LayoutView::e((string) ($item['lead_name'] ?? ''));
+                $qrHtml = '<span class="muted-sm">&mdash;</span>';
+                if ($url !== '') {
+                    $qrPayload = (string) preg_replace('/[?&]usp=[^&]+$/', '', $url);
+                    try {
+                        $qrHtml = '<div class="binder-qr-wrap" title="' . LayoutView::e($url) . '">'
+                            . QrSvgRenderer::render($qrPayload, 2, 2, 'Official Record QR Code')
+                            . '</div>';
+                    } catch (\Throwable) {
+                        $qrHtml = '<a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">Open</a>';
+                    }
+                }
                 $itemRows .= '<tr>'
-                    . '<td class="num-cell">' . $seq++ . '</td>'
-                    . '<td class="num-cell binder-check-cell">' . $chkGlyph . '</td>'
-                    . '<td><span class="mono-code">' . $code . '</span></td>'
+                    . '<td class="binder-center"><strong>' . $seq++ . '</strong></td>'
+                    . '<td class="binder-center binder-check-cell">' . $chkGlyph . '</td>'
+                    . '<td class="binder-center"><span class="mono-code">' . $code . '</span></td>'
                     . '<td><strong>' . $title . '</strong>'
                     . ($desc !== '' ? '<div class="pchk-req-desc muted-sm">' . LayoutView::e($desc) . '</div>' : '')
                     . ($url !== '' ? '<div><a class="ched-drive-link" href="' . LayoutView::e($url) . '" target="_blank" rel="noopener">' . LayoutView::e($url) . '</a></div>' : '')
                     . '</td>'
-                    . '<td>' . $pic . '</td>'
-                    . '<td class="ched-status-tag">' . $status . '</td>'
+                    . '<td class="binder-center">' . $pic . '</td>'
+                    . '<td class="binder-center ched-status-tag">' . $status . '</td>'
+                    . '<td class="binder-center binder-qr-col">' . $qrHtml . '</td>'
                     . '</tr>';
             }
             if ($itemRows === '') {
-                $itemRows = '<tr><td colspan="6" class="muted-sm">No requirements mapped to this criterion yet.</td></tr>';
+                $itemRows = '<tr><td colspan="7" class="binder-center muted-sm">No requirements mapped to this criterion yet.</td></tr>';
             }
 
-            $sectionPages .= '<section class="binder-section-page binder-page-break">'
+            $sectionPages .= '<section class="binder-section-title-page binder-page-break">'
+                . '<div class="binder-sec-cover-frame">'
+                . '<div class="binder-cover-top">'
+                . '<img src="/assets/acts-seal.png" alt="ACTS Seal" class="binder-cover-seal">'
+                . '<div class="ched-inst">ASIAN CHRISTIAN TECHNOLOGICAL SCHOOL AND COLLEGES INC.</div>'
+                . '<div class="ched-addr">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($partLabel) . '</div>'
+                . '</div>'
+                . '<div class="binder-cover-center">'
+                . '<div class="binder-pill-tag">SECTION TAB ' . $sec['tab_num'] . '</div>'
+                . '<div class="binder-cover-prog">' . LayoutView::e($sec['area_label']) . '</div>'
+                . '<h2 class="binder-sec-cover-title">' . LayoutView::e($sec['title']) . '</h2>'
+                . ($sec['governing_basis'] !== '' ? '<div class="binder-cover-sub"><strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
+                . '<div class="binder-cover-stats">'
+                . '<div class="binder-stat-box"><span>Section Code</span><strong>' . LayoutView::e($sec['section_code']) . '</strong></div>'
+                . '<div class="binder-stat-box"><span>Total Exhibits</span><strong>' . $sec['total_count'] . '</strong></div>'
+                . '<div class="binder-stat-box"><span>In Binder</span><strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . '</strong></div>'
+                . '</div>'
+                . '</div>'
+                . '<div class="binder-cover-footer">'
+                . '<div><strong>Program:</strong> ' . LayoutView::e($progTitle) . '</div>'
+                . '<div><strong>Section:</strong> Tab ' . $sec['tab_num'] . ' (' . LayoutView::e($sec['section_code']) . ')</div>'
+                . '</div></div></section>'
+                . '<section class="binder-section-page binder-page-break">'
                 . '<div class="binder-sec-header">'
-                . '<div><div class="muted-sm">' . LayoutView::e($prog . ' &bull; ' . $partLabel . ' &bull; ' . $sec['area_label']) . '</div>'
-                . '<h2 class="binder-sec-title">' . LayoutView::e($sec['title']) . '</h2></div>'
+                . '<div><div class="muted-sm">' . LayoutView::e($prog) . ' &bull; ' . LayoutView::e($partLabel) . ' &bull; ' . LayoutView::e($sec['area_label']) . '</div>'
+                . '<h2 class="binder-sec-title">Section Table of Contents &mdash; ' . LayoutView::e($sec['title']) . '</h2></div>'
                 . '<span class="binder-tab-badge">TAB ' . $sec['tab_num'] . '</span>'
                 . '</div>'
                 . ($sec['governing_basis'] !== '' ? '<div class="muted-sm mb-sm"><strong>Governing Basis:</strong> ' . LayoutView::e($sec['governing_basis']) . '</div>' : '')
@@ -1247,8 +1283,8 @@ final class V4PortalController
                 . '<span>Section Code: <strong>' . LayoutView::e($sec['section_code']) . '</strong></span>'
                 . '<span>Physical Filing Status: <strong>' . $sec['in_binder_count'] . ' / ' . $sec['total_count'] . ' In Binder</strong></span>'
                 . '</div>'
-                . '<table class="ched-eval-table mt-sm"><thead><tr>'
-                . '<th style="width:36px">#</th><th style="width:68px">In Binder</th><th style="width:96px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th style="width:120px">Lead PIC</th><th class="ched-status-tag" style="width:82px">Status</th>'
+                . '<table class="ched-eval-table binder-table mt-sm"><thead><tr>'
+                . '<th class="binder-center" style="width:28px">#</th><th class="binder-center" style="width:60px">In Binder</th><th class="binder-center" style="width:74px">Doc / Task Code</th><th>Requirement / Exhibit &amp; Description</th><th class="binder-center" style="width:92px">Lead PIC</th><th class="binder-center ched-status-tag" style="width:68px">Status</th><th class="binder-center binder-qr-col" style="width:66px">Record QR</th>'
                 . '</tr></thead><tbody>' . $itemRows . '</tbody></table>'
                 . '</section>';
         }
@@ -1280,7 +1316,7 @@ final class V4PortalController
         $sheet = '<div class="ched-print-wrap">'
             . $toolbar
             . '<div class="print-stage">'
-            . '<div class="ched-print-sheet binder-kit-sheet is-paper-folio is-orient-portrait" id="binder-kit-sheet" data-default-paper="folio" data-default-orientation="portrait">'
+            . '<div class="ched-print-sheet binder-kit-sheet is-paper-folio is-orient-portrait is-links-hidden" id="binder-kit-sheet" data-default-paper="folio" data-default-orientation="portrait">'
             . $coverPage
             . $masterTocPage
             . $sectionPages
@@ -1593,7 +1629,12 @@ final class V4PortalController
             $toggleItems .= '<label class="print-cover-toggle"><input type="checkbox"' . $chk . ' ' . $t['attr'] . '> ' . $t['label'] . '</label>';
         }
 
-        return '<label class="print-filter-lbl"><span>Paper</span><select data-print-paper aria-label="Paper Size">' . $paperOpts . '</select></label>'
+        $isFolio = $defaultPaper === 'folio';
+        $isPort = $defaultOrientation === 'portrait';
+        $pageSize = $isPort ? ($isFolio ? '8.5in 13in' : '8.5in 11in') : ($isFolio ? '13in 8.5in' : '11in 8.5in');
+
+        return '<style id="dynamic-print-page-style">@page { size: ' . $pageSize . '; margin: 10mm; }</style>'
+            . '<label class="print-filter-lbl"><span>Paper</span><select data-print-paper aria-label="Paper Size">' . $paperOpts . '</select></label>'
             . '<label class="print-filter-lbl"><span>Orientation</span><select data-print-orientation aria-label="Orientation">' . $orientOpts . '</select></label>'
             . '<details class="print-customize-menu">'
             . '<summary class="btn-acts btn-acts-outline btn-acts-sm">Customize Details</summary>'

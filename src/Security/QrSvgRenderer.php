@@ -21,7 +21,7 @@ final class QrSvgRenderer
 
     private const FORMAT_MASK0_LEVEL_L = 0x77C4;
 
-    public static function render(string $payload, int $modulePx = 5, int $quietModules = 4): string
+    public static function render(string $payload, int $modulePx = 5, int $quietModules = 4, string $ariaLabel = 'Authenticator QR Code'): string
     {
         $len = strlen($payload);
         $version = null;
@@ -95,7 +95,7 @@ final class QrSvgRenderer
             }
         }
 
-        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $totalSize . ' ' . $totalSize . '" width="' . $totalSize . '" height="' . $totalSize . '" role="img" aria-label="Authenticator QR Code">'
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' . $totalSize . ' ' . $totalSize . '" width="' . $totalSize . '" height="' . $totalSize . '" role="img" aria-label="' . htmlspecialchars($ariaLabel, ENT_QUOTES, 'UTF-8') . '">'
             . '<rect width="100%" height="100%" fill="#ffffff"/>'
             . '<path fill="#0f172a" d="' . implode('', $pathParts) . '"/>'
             . '</svg>';
