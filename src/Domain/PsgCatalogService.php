@@ -47,14 +47,17 @@ final class PsgCatalogService
                 + (int) ($info['min_prof_elective_units'] ?? 0)
                 + (int) ($info['ojt_min_units'] ?? 0)
             ));
+            $progCode = strtoupper(trim((string) $code));
+            $instCode = strtoupper(trim((string) ($info['institute'] ?? 'IICT')));
             $stmt->execute([
-                strtoupper(trim((string) $code)),
+                $progCode,
                 trim((string) ($info['title'] ?? '')),
                 trim((string) ($info['cmo'] ?? '')),
-                strtoupper(trim((string) ($info['institute'] ?? 'IICT'))),
+                $instCode,
                 $totalUnits,
                 json_encode($info, JSON_THROW_ON_ERROR),
             ]);
+            $this->syncProgramInstitute($progCode, $instCode);
             $count++;
         }
 
@@ -102,6 +105,15 @@ final class PsgCatalogService
             $units,
             json_encode(is_array($meta) ? $meta : [], JSON_THROW_ON_ERROR),
         ]);
+        $this->syncProgramInstitute($code, $institute);
+    }
+
+    private function syncProgramInstitute(string $programCode, string $instituteCode): void
+    {
+        $this->pdo->prepare(
+            'INSERT IGNORE INTO program_institutes (program_code, institute_id)
+             SELECT ?, institute_id FROM institutes WHERE code = ? LIMIT 1'
+        )->execute([$programCode, $instituteCode]);
     }
 
     /**

@@ -7,7 +7,7 @@ require_once __DIR__ . '/migrate.php';
 use App\Config\Database;
 use App\Config\Env;
 use App\Config\Migrator;
-use App\Domain\V4MigrationService;
+use App\Domain\MigrationService;
 
 if ((PHP_SAPI === 'cli' || (PHP_SAPI === 'cgi-fcgi' && empty($_SERVER['REQUEST_METHOD']))) && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)) {
     try {
@@ -20,7 +20,7 @@ if ((PHP_SAPI === 'cli' || (PHP_SAPI === 'cgi-fcgi' && empty($_SERVER['REQUEST_M
         Env::load($env);
         $pdo = Database::pdo($env);
         $applied = Migrator::migrate($pdo, dirname(__DIR__) . '/sql/migrations');
-        $svc = new V4MigrationService($pdo);
+        $svc = new MigrationService($pdo);
         $streamlinedFixture = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'v4_streamlined_seed.json.gz';
         $streamlined = $svc->seedStreamlinedBaseline($streamlinedFixture);
         $stats = $svc->backfill();

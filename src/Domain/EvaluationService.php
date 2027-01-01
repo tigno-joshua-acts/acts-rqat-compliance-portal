@@ -3,14 +3,14 @@ declare(strict_types=1);
 
 namespace App\Domain;
 
-use App\Security\V4Rbac;
+use App\Security\Rbac;
 use PDO;
 use RuntimeException;
 
 /**
  * V4 Per-Program Evaluation Tool & Unified Area Focus Workbench Service.
  */
-final class V4EvaluationService
+final class EvaluationService
 {
     public const PROGRAMS = ['BSCS', 'BSEMC', 'BSIS'];
 
@@ -64,16 +64,34 @@ final class V4EvaluationService
     }
 
     /**
+     * @return list<string>
+     */
+    public function listProgramsForCycle(?array $cycle = null): array
+    {
+        if ($cycle === null) {
+            return self::PROGRAMS;
+        }
+        $parsed = CycleService::parseProgramScope($cycle);
+        return $parsed !== [] ? $parsed : self::PROGRAMS;
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    public function getProgramEvaluationTree(string $programCode, bool $showArchived = false): array
+    public function getProgramEvaluationTree(string $programCode, bool $showArchived = false, ?array $cycle = null): array
     {
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $part1HostId = $cycleSvc->part1SourceCycleId($activeCycle);
+        $allowedPrograms = $this->listProgramsForCycle($activeCycle);
+
         $prog = strtoupper(trim($programCode));
-        if (!in_array($prog, self::PROGRAMS, true)) {
-            $prog = 'BSCS';
+        if (!in_array($prog, $allowedPrograms, true)) {
+            $prog = $allowedPrograms[0] ?? 'BSCS';
         }
 
-        $appId = $this->findApplicationId($prog);
+        $appId = 0;
 
         $sql = "SELECT s.section_id, s.part_type, s.section_code, s.section_order, s.title, s.governing_basis,
                        COALESCE(r.status, 'PENDING') AS status,
@@ -81,14 +99,16 @@ final class V4EvaluationService
                        COALESCE(r.row_version, 1) AS row_version,
                        COALESCE(r.evidence_notes, '') AS evidence_notes
                 FROM instrument_sections s
-                LEFT JOIN application_instrument_rows r
-                    ON r.section_id = s.section_id AND r.application_id = ?
+                LEFT JOIN v5_cycle_section_states r
+                    ON r.section_id = s.section_id
+                   AND r.program_code = ?
+                   AND r.cycle_id = CASE WHEN s.part_type = 'PART_I' THEN ? ELSE ? END
                 ORDER BY s.part_type ASC, s.section_order ASC";
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([$appId]);
+        $stmt->execute([$prog, $part1HostId, $cycleId]);
         $sections = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Count linked deliverables & weighted points by status per section for this program
+        // Count linked deliverables & weighted points by status per section for this program & cycle
         $cntStmt = $this->pdo->prepare(
             "SELECT m.section_id,
                     COUNT(*) AS total_links,
@@ -98,10 +118,13 @@ final class V4EvaluationService
                     SUM(CASE d.v4_status WHEN 'Finalized' THEN 1.00 WHEN 'For Review' THEN 0.50 WHEN 'Drafting' THEN 0.25 ELSE 0.00 END) AS earned_points
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
-             WHERE m.program_code = ? AND d.archived_at IS NULL
+             INNER JOIN instrument_sections s ON s.section_id = m.section_id
+             WHERE m.program_code = ?
+               AND d.archived_at IS NULL
+               AND d.cycle_id = CASE WHEN s.part_type = 'PART_I' THEN ? ELSE ? END
              GROUP BY m.section_id"
         );
-        $cntStmt->execute([$prog]);
+        $cntStmt->execute([$prog, $part1HostId, $cycleId]);
         $countsBySec = [];
         foreach ($cntStmt->fetchAll(PDO::FETCH_ASSOC) as $c) {
             $countsBySec[(int) $c['section_id']] = $c;
@@ -158,6 +181,8 @@ final class V4EvaluationService
         unset($part);
 
         return [
+            'cycle_id' => $cycleId,
+            'part1_host_cycle_id' => $part1HostId,
             'program_code' => $prog,
             'application_id' => $appId,
             'total_criteria' => $totalCrit,
@@ -165,31 +190,38 @@ final class V4EvaluationService
             'program_pct' => $totalCrit > 0 ? round($progPctSum / $totalCrit, 1) : 0.0,
             'parts' => $parts,
             'statutory_blockers' => $statutoryBlockers,
-            'deliverables_by_section' => $this->getProgramDeliverablesBySection($prog, $showArchived),
+            'deliverables_by_section' => $this->getProgramDeliverablesBySection($prog, $showArchived, $activeCycle),
         ];
     }
 
     /**
      * @return array<int, list<array<string, mixed>>>
      */
-    public function getProgramDeliverablesBySection(string $programCode, bool $showArchived = false): array
+    public function getProgramDeliverablesBySection(string $programCode, bool $showArchived = false, ?array $cycle = null): array
     {
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $part1HostId = $cycleSvc->part1SourceCycleId($activeCycle);
+
         $archClause = $showArchived ? '' : ' AND d.archived_at IS NULL';
         $stmt = $this->pdo->prepare(
             "SELECT m.section_id, d.*, o.full_name AS lead_name, co.full_name AS co_owner_name, rr.full_name AS requested_to_name, rrc.full_name AS requested_co_owner_name,
                     COALESCE(bc.in_binder, 0) AS in_binder, bc.checked_at AS binder_checked_at, bco.full_name AS binder_checked_by
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             INNER JOIN instrument_sections s ON s.section_id = m.section_id
              INNER JOIN officers o ON o.officer_id = d.lead_officer_id
              LEFT JOIN officers co ON co.officer_id = d.co_owner_officer_id
              LEFT JOIN officers rr ON rr.officer_id = d.reassignment_requested_to_officer_id
              LEFT JOIN officers rrc ON rrc.officer_id = d.reassignment_requested_co_owner_officer_id
-             LEFT JOIN v4_binder_checks bc ON bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
+             LEFT JOIN v4_binder_checks bc ON bc.cycle_id = ? AND bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
              LEFT JOIN officers bco ON bco.officer_id = bc.checked_by_officer_id
-             WHERE m.program_code = ?{$archClause}
+             WHERE m.program_code = ?
+               AND d.cycle_id = CASE WHEN s.part_type = 'PART_I' THEN ? ELSE ? END{$archClause}
              ORDER BY (d.archived_at IS NOT NULL) ASC, (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
         );
-        $stmt->execute([$programCode]);
+        $stmt->execute([$cycleId, $programCode, $part1HostId, $cycleId]);
         $rows = $this->attachMappedSectionIds($stmt->fetchAll(PDO::FETCH_ASSOC));
         $grouped = [];
         foreach ($rows as $r) {
@@ -241,11 +273,17 @@ final class V4EvaluationService
         int $viewerOfficerId,
         array $viewerRoles,
         string $source = 'evaluation',
-        bool $showArchived = false
+        bool $showArchived = false,
+        ?array $cycle = null
     ): array {
-        $prog = in_array(strtoupper($programCode), self::PROGRAMS, true) ? strtoupper($programCode) : 'BSCS';
-        $isSteering = V4Rbac::isSteeringCommittee($viewerRoles);
-        $appId = $this->findApplicationId($prog);
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $cycleId = (int) $activeCycle['cycle_id'];
+        $part1HostId = $cycleSvc->part1SourceCycleId($activeCycle);
+        $allowedPrograms = $this->listProgramsForCycle($activeCycle);
+
+        $prog = in_array(strtoupper($programCode), $allowedPrograms, true) ? strtoupper($programCode) : ($allowedPrograms[0] ?? 'BSCS');
+        $isSteering = Rbac::isSteeringCommittee($viewerRoles);
 
         $secStmt = $this->pdo->prepare(
             "SELECT s.*, COALESCE(r.status, 'PENDING') AS status,
@@ -253,10 +291,13 @@ final class V4EvaluationService
                     COALESCE(r.row_version, 1) AS row_version,
                     COALESCE(r.evidence_notes, '') AS evidence_notes
              FROM instrument_sections s
-             LEFT JOIN application_instrument_rows r ON r.section_id = s.section_id AND r.application_id = ?
+             LEFT JOIN v5_cycle_section_states r
+                 ON r.section_id = s.section_id
+                AND r.program_code = ?
+                AND r.cycle_id = CASE WHEN s.part_type = 'PART_I' THEN ? ELSE ? END
              WHERE s.section_id = ?"
         );
-        $secStmt->execute([$appId, $sectionId]);
+        $secStmt->execute([$prog, $part1HostId, $cycleId, $sectionId]);
         $criterion = $secStmt->fetch(PDO::FETCH_ASSOC);
         if (!is_array($criterion)) {
             throw new RuntimeException('Criterion section not found.', 404);
@@ -269,11 +310,11 @@ final class V4EvaluationService
         $nextSecId = ($pos !== false && isset($ordered[$pos + 1])) ? (int) $ordered[$pos + 1] : null;
 
         // Linked deliverables (scoped to viewer if source=tracker and regular PIC)
-        $where = 'm.program_code = ? AND m.section_id = ?';
+        $where = "m.program_code = ? AND m.section_id = ? AND d.cycle_id = CASE WHEN s.part_type = 'PART_I' THEN ? ELSE ? END";
         if (!($showArchived && $isSteering)) {
             $where .= ' AND d.archived_at IS NULL';
         }
-        $params = [$prog, $sectionId];
+        $params = [$cycleId, $prog, $sectionId, $part1HostId, $cycleId];
         if ($source === 'tracker' && !$isSteering) {
             $where .= ' AND (d.lead_officer_id = ? OR d.co_owner_officer_id = ?)';
             $params[] = $viewerOfficerId;
@@ -285,11 +326,12 @@ final class V4EvaluationService
                     COALESCE(bc.in_binder, 0) AS in_binder, bc.checked_at AS binder_checked_at, bco.full_name AS binder_checked_by
              FROM v4_deliverable_criteria_map m
              INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id
+             INNER JOIN instrument_sections s ON s.section_id = m.section_id
              INNER JOIN officers o ON o.officer_id = d.lead_officer_id
              LEFT JOIN officers co ON co.officer_id = d.co_owner_officer_id
              LEFT JOIN officers rr ON rr.officer_id = d.reassignment_requested_to_officer_id
              LEFT JOIN officers rrc ON rrc.officer_id = d.reassignment_requested_co_owner_officer_id
-             LEFT JOIN v4_binder_checks bc ON bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
+             LEFT JOIN v4_binder_checks bc ON bc.cycle_id = ? AND bc.deliverable_id = d.deliverable_id AND bc.program_code = m.program_code
              LEFT JOIN officers bco ON bco.officer_id = bc.checked_by_officer_id
              WHERE $where
              ORDER BY (d.task_type = 'EXECUTION') ASC, d.doc_code ASC, d.item_code ASC, d.deliverable_id ASC"
@@ -358,7 +400,7 @@ final class V4EvaluationService
         $finalized = 0;
         $earnedPoints = 0.0;
         foreach ($tasks as $t) {
-            $earnedPoints += V4TrackerService::statusPoints((string) $t['v4_status']);
+            $earnedPoints += TrackerService::statusPoints((string) $t['v4_status']);
             if ((string) $t['v4_status'] === 'Finalized') {
                 $finalized++;
             }
@@ -382,26 +424,61 @@ final class V4EvaluationService
             'comments' => $comments,
             'findings_by_deliverable' => $findingsByDeliverable,
             'comments_by_deliverable' => $commentsByDeliverable,
-            'officers' => (new V4TrackerService($this->pdo))->listActiveOfficers(),
+            'officers' => (new TrackerService($this->pdo))->listActiveOfficers(),
             'all_deliverables' => $isSteering
-                ? $this->pdo->query('SELECT deliverable_id, doc_code, item_code, required_artifact FROM v3_deliverables WHERE archived_at IS NULL ORDER BY deliverable_id ASC')->fetchAll(PDO::FETCH_ASSOC)
+                ? $this->listCycleDeliverablesSummary($cycleId, $part1HostId)
                 : [],
         ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listCycleDeliverablesSummary(int $cycleId, int $part1HostId): array
+    {
+        if ($part1HostId === $cycleId) {
+            $stmt = $this->pdo->prepare(
+                'SELECT deliverable_id, doc_code, item_code, required_artifact FROM v3_deliverables WHERE cycle_id = ? AND archived_at IS NULL ORDER BY deliverable_id ASC'
+            );
+            $stmt->execute([$cycleId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $stmt = $this->pdo->prepare(
+            'SELECT deliverable_id, doc_code, item_code, required_artifact FROM v3_deliverables WHERE cycle_id IN (?, ?) AND archived_at IS NULL ORDER BY deliverable_id ASC'
+        );
+        $stmt->execute([$cycleId, $part1HostId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
      * @param list<string> $actorRoles
      * @return array<string, mixed>
      */
-    public function linkDeliverable(int $deliverableId, string $programCode, int $sectionId, string $action, array $actorRoles): array
+    public function linkDeliverable(int $deliverableId, string $programCode, int $sectionId, string $action, array $actorRoles, ?array $cycle = null, int $actorId = 0): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can link or unlink deliverables.', 403);
         }
         $prog = strtoupper(trim($programCode));
-        if (!in_array($prog, self::PROGRAMS, true) || $deliverableId <= 0 || $sectionId <= 0) {
+        if ($prog === '' || $deliverableId <= 0 || $sectionId <= 0) {
             throw new RuntimeException('Invalid program, deliverable, or section.', 422);
         }
+
+        $dRowStmt = $this->pdo->prepare('SELECT cycle_id FROM v3_deliverables WHERE deliverable_id = ?');
+        $dRowStmt->execute([$deliverableId]);
+        $delivCycleId = (int) ($dRowStmt->fetchColumn() ?: 0);
+        if ($delivCycleId <= 0) {
+            throw new RuntimeException('Deliverable not found.', 404);
+        }
+        $cycleSvc = new CycleService($this->pdo);
+        $cycleSvc->requireWritableCycle($delivCycleId);
+        $activeCycle = $cycle ?? $cycleSvc->getCycle($delivCycleId) ?? $cycleSvc->getDefaultCycle();
+
+        $secPartStmt = $this->pdo->prepare('SELECT part_type FROM instrument_sections WHERE section_id = ?');
+        $secPartStmt->execute([$sectionId]);
+        $partType = (string) ($secPartStmt->fetchColumn() ?: 'PART_II');
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, $partType === 'PART_I' ? 'INSTITUTIONAL' : $prog);
+        $stateCycleId = $partType === 'PART_I' ? $cycleSvc->part1SourceCycleId($activeCycle) : (int) $activeCycle['cycle_id'];
 
         if ($action === 'unlink') {
             $this->pdo->prepare(
@@ -409,27 +486,26 @@ final class V4EvaluationService
             )->execute([$deliverableId, $prog, $sectionId]);
 
             $remStmt = $this->pdo->prepare(
-                'SELECT COUNT(*) FROM v4_deliverable_criteria_map m INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id WHERE m.program_code = ? AND m.section_id = ? AND d.archived_at IS NULL'
+                'SELECT COUNT(*) FROM v4_deliverable_criteria_map m INNER JOIN v3_deliverables d ON d.deliverable_id = m.deliverable_id WHERE m.program_code = ? AND m.section_id = ? AND d.cycle_id = ? AND d.archived_at IS NULL'
             );
-            $remStmt->execute([$prog, $sectionId]);
+            $remStmt->execute([$prog, $sectionId, $delivCycleId]);
             if ((int) $remStmt->fetchColumn() === 0) {
-                $appId = $this->findApplicationId($prog);
                 $this->pdo->prepare(
-                    "UPDATE application_instrument_rows
-                     SET is_auto_calculated = 0, status = 'PENDING', row_version = row_version + 1
-                     WHERE application_id = ? AND section_id = ?"
-                )->execute([$appId, $sectionId]);
+                    "INSERT INTO v5_cycle_section_states (cycle_id, program_code, section_id, status, is_auto_calculated, row_version)
+                     VALUES (?, ?, ?, 'PENDING', 0, 1)
+                     ON DUPLICATE KEY UPDATE is_auto_calculated = 0, status = 'PENDING', row_version = row_version + 1"
+                )->execute([$stateCycleId, $prog, $sectionId]);
             } else {
-                (new V4TrackerService($this->pdo))->recalculateMappedCriteriaForDeliverable($deliverableId);
+                (new TrackerService($this->pdo))->recalculateMappedCriteriaForDeliverable($deliverableId);
             }
         } else {
             $this->pdo->prepare(
                 'INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)'
             )->execute([$deliverableId, $prog, $sectionId]);
-            (new V4TrackerService($this->pdo))->recalculateMappedCriteriaForDeliverable($deliverableId);
+            (new TrackerService($this->pdo))->recalculateMappedCriteriaForDeliverable($deliverableId);
         }
 
-        return $this->getProgramEvaluationTree($prog);
+        return $this->getProgramEvaluationTree($prog, false, $activeCycle);
     }
 
     /**
@@ -437,26 +513,34 @@ final class V4EvaluationService
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    public function updateStandaloneCriterion(string $programCode, int $sectionId, int $actorId, array $actorRoles, array $payload): array
+    public function updateStandaloneCriterion(string $programCode, int $sectionId, int $actorId, array $actorRoles, array $payload, ?array $cycle = null): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee members can update evaluator observations or standalone criteria.', 403);
         }
         $prog = strtoupper(trim($programCode));
-        $appId = $this->findApplicationId($prog);
+        $cycleSvc = new CycleService($this->pdo);
+        $activeCycle = $cycle ?? $cycleSvc->getDefaultCycle();
+        $secPartStmt = $this->pdo->prepare('SELECT part_type FROM instrument_sections WHERE section_id = ?');
+        $secPartStmt->execute([$sectionId]);
+        $partType = (string) ($secPartStmt->fetchColumn() ?: 'PART_II');
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, $partType === 'PART_I' ? 'INSTITUTIONAL' : $prog);
+        $stateCycleId = $partType === 'PART_I' ? $cycleSvc->part1SourceCycleId($activeCycle) : (int) $activeCycle['cycle_id'];
+        $cycleSvc->requireWritableCycle($stateCycleId);
+
         $expectedVersion = (int) ($payload['row_version'] ?? 1);
 
         $curStmt = $this->pdo->prepare(
-            'SELECT status, is_auto_calculated, row_version FROM application_instrument_rows WHERE application_id = ? AND section_id = ?'
+            'SELECT status, is_auto_calculated, row_version FROM v5_cycle_section_states WHERE cycle_id = ? AND program_code = ? AND section_id = ?'
         );
-        $curStmt->execute([$appId, $sectionId]);
+        $curStmt->execute([$stateCycleId, $prog, $sectionId]);
         $cur = $curStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!is_array($cur)) {
             $this->pdo->prepare(
-                "INSERT INTO application_instrument_rows (application_id, section_id, status, severity, is_auto_calculated, row_version)
-                 VALUES (?, ?, 'PENDING', 'NONE', 0, 1)"
-            )->execute([$appId, $sectionId]);
+                "INSERT INTO v5_cycle_section_states (cycle_id, program_code, section_id, status, is_auto_calculated, row_version)
+                 VALUES (?, ?, ?, 'PENDING', 0, 1)"
+            )->execute([$stateCycleId, $prog, $sectionId]);
             $cur = ['status' => 'PENDING', 'is_auto_calculated' => 0, 'row_version' => 1];
         }
 
@@ -474,11 +558,11 @@ final class V4EvaluationService
         }
 
         $upd = $this->pdo->prepare(
-            'UPDATE application_instrument_rows
-             SET status = ?, evidence_notes = ?, updated_by_officer_id = ?, row_version = row_version + 1
-             WHERE application_id = ? AND section_id = ? AND row_version = ?'
+            'UPDATE v5_cycle_section_states
+             SET status = ?, evidence_notes = ?, row_version = row_version + 1
+             WHERE cycle_id = ? AND program_code = ? AND section_id = ? AND row_version = ?'
         );
-        $upd->execute([$nextStatus, $notes, $actorId, $appId, $sectionId, $expectedVersion]);
+        $upd->execute([$nextStatus, $notes, $stateCycleId, $prog, $sectionId, $expectedVersion]);
         if ($upd->rowCount() === 0) {
             throw new RuntimeException('Concurrent criterion edit — reload.', 409);
         }
@@ -491,11 +575,12 @@ final class V4EvaluationService
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    public function updateSection(int $sectionId, array $actorRoles, array $payload): array
+    public function updateSection(int $sectionId, array $actorRoles, array $payload, int $actorId = 0): array
     {
-        if (!V4Rbac::isSteeringCommittee($actorRoles)) {
+        if (!Rbac::isSteeringCommittee($actorRoles)) {
             throw new RuntimeException('Only Steering Committee or Program Chairs can edit criterion sections.', 403);
         }
+        Rbac::requireProgramChairScope($this->pdo, $actorId, $actorRoles, '', true);
         if ($sectionId <= 0) {
             throw new RuntimeException('Invalid section_id.', 422);
         }
@@ -515,12 +600,5 @@ final class V4EvaluationService
             throw new RuntimeException('Criterion section not found.', 404);
         }
         return $row;
-    }
-
-    private function findApplicationId(string $programCode): int
-    {
-        $stmt = $this->pdo->prepare('SELECT application_id FROM applications WHERE program_code = ? ORDER BY application_id ASC LIMIT 1');
-        $stmt->execute([$programCode]);
-        return (int) ($stmt->fetchColumn() ?: 0);
     }
 }

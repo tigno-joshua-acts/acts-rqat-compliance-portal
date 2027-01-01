@@ -15,113 +15,23 @@ permissions:
 
 jobs:
   security:
-    name: Security & Syntax Checks
+    name: Security, Migration Dry-Run & Tests
     uses: ./.github/workflows/ci-security.yml
     with:
       ref: tst
 
   deploy:
-    name: Validate & Deploy (TST)
+    name: Validate, Backup, Migrate & Deploy (TST)
     needs: security
-    runs-on: ubuntu-latest
-    environment: test
-    env:
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      branch_name: tst
+      environment_name: test
+      app_env: tst
+      smoke_url: https://tst.rqat.actscolleges.edu.ph/login
+    secrets:
+      TARGET_PATH: ${{ secrets.TARGET_PATH_TST }}
       REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
       REMOTE_PORT: ${{ secrets.REMOTE_PORT }}
       REMOTE_USER: ${{ secrets.REMOTE_USER }}
-      TARGET_PATH: ${{ secrets.TARGET_PATH_TST }}
-      APP_ENV_SHORT: tst
-
-    steps:
-      - name: Checkout
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            clone --depth=1 --branch tst "https://github.com/${GITHUB_REPOSITORY}.git" .
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
-        with:
-          php-version: '8.2'
-          coverage: none
-
-      - name: PHP syntax check
-        run: |
-          set -euo pipefail
-          mapfile -t files < <(find . -name '*.php' -not -path './vendor/*')
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No PHP files to lint."
-            exit 0
-          fi
-          failed=0
-          for file in "${files[@]}"; do
-            if ! php -l "$file" >/dev/null 2>&1; then
-              php -l "$file" || true
-              failed=1
-            fi
-          done
-          if [ "$failed" -ne 0 ]; then
-            echo "PHP syntax check failed."
-            exit 1
-          fi
-          echo "PHP syntax check passed (${#files[@]} files)."
-
-      - name: Setup SSH key
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          PORT="${REMOTE_PORT:-22}"
-          ssh-keyscan -p "$PORT" -H "$REMOTE_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-
-      - name: Deploy files via rsync over SSH
-        run: |
-          set -euo pipefail
-          PORT="${REMOTE_PORT:-22}"
-          if [ -z "$TARGET_PATH" ] || [ "$TARGET_PATH" = "/" ] || [ "${TARGET_PATH#/}" = "$TARGET_PATH" ]; then
-            echo "ERROR: TARGET_PATH_TST secret is empty or invalid." >&2
-            exit 1
-          fi
-          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
-            "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${TARGET_PATH}'"
-          rsync -az --no-perms --omit-dir-times --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='/.htaccess' \
-            --exclude='.env' \
-            --exclude='.env.*' \
-            --exclude='.well-known/' \
-            --exclude='cgi-bin/' \
-            --exclude='php.ini' \
-            --exclude='.user.ini' \
-            --exclude='tests/' \
-            --exclude='tasks/' \
-            --exclude='spec/' \
-            --exclude='*.md' \
-            -e "ssh -i ~/.ssh/id_deploy -p ${PORT} -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
-            ./ "${REMOTE_USER}@${REMOTE_HOST}:${TARGET_PATH}/"
-
-      - name: Check external secrets file
-        run: |
-          set -euo pipefail
-          PORT="${REMOTE_PORT:-22}"
-          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
-            "${REMOTE_USER}@${REMOTE_HOST}" \
-            "if [ ! -f \"\$HOME/secrets/rqat/.env.${APP_ENV_SHORT}\" ]; then echo '::warning::Missing \$HOME/secrets/rqat/.env.${APP_ENV_SHORT} on cPanel server.'; fi"
-
-      - name: Post-deploy HTTP & security header smoke
-        run: |
-          set -euo pipefail
-          URL="https://tst.rqat.actscolleges.edu.ph/login"
-          HEADERS="$(curl -sS -D - -o /dev/null --max-time 15 "$URL")"
-          echo "$HEADERS" | head -n 1 | grep -Eq ' 200 ' || { echo "::error::Expected HTTP 200 from $URL"; exit 1; }
-          for h in x-frame-options x-content-type-options content-security-policy; do
-            echo "$HEADERS" | grep -iq "^${h}:" || { echo "::error::Missing security header: ${h}"; exit 1; }
-          done
-          echo "PASS: $URL returned 200 with required security headers."
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}

@@ -21,6 +21,7 @@ jobs:
   security:
     name: Security & Syntax Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         env:
@@ -45,18 +46,21 @@ jobs:
           fi
           echo "PASS: No tracked .env files."
 
-      - name: Gitleaks secret scan (v8.21.2)
+      - name: Gitleaks secret scan (v8.30.1, SHA-256 verified)
         run: |
           set -euo pipefail
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          GITLEAKS_VER="8.30.1"
+          GITLEAKS_SHA="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "${GITLEAKS_SHA}  /tmp/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           chmod +x /tmp/gitleaks
           /tmp/gitleaks detect --no-git --source . --no-banner --redact
 
-      - name: Semgrep SAST (p/owasp-top-ten)
+      - name: Semgrep SAST (p/owasp-top-ten, pinned)
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet semgrep
+          python3 -m pip install --quiet --no-cache-dir "semgrep==1.190.0"
           # Excludes echoed-request false positives from pre-escaped controller HTML/JSON in public/index.php
           semgrep scan --config p/owasp-top-ten --error --metrics=off \
             --exclude-rule php.lang.security.injection.echoed-request.echoed-request
@@ -104,3 +108,75 @@ jobs:
           done < <(find . \( -path './.git' -o -path './vendor' -o -path './node_modules' \) -prune -o -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print0)
 
           exit "$failed"
+
+      - name: Destructive SQL migration guard
+        run: |
+          set -euo pipefail
+          if { grep -E -in '(DROP\s+TABLE|TRUNCATE\s+TABLE|DROP\s+DATABASE)' sql/migrations/*.sql || true; } | grep -v -E '^sql/migrations/(021_v5_retire_legacy_tables|022_v5_retire_v1_v3_core)\.sql:'; then
+            echo "::error::Destructive DDL (DROP TABLE / TRUNCATE TABLE / DROP DATABASE) is forbidden in sql/migrations/."
+            exit 1
+          fi
+          echo "PASS: All SQL migrations are non-destructive."
+
+  migration-and-tests:
+    name: MariaDB Migration Dry-Run & Test Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+          MARIADB_DATABASE: actscolleges_rqat_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      APP_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_USER: root
+      DB_PASS: ''
+      DB_NAME_TEST: actscolleges_rqat_test
+
+    steps:
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          BRANCH="${INPUT_REF:-${HEAD_REF:-${REF_NAME:-dev}}}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            clone --depth=1 --branch "$BRANCH" "https://github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.2'
+          extensions: pdo, pdo_mysql, openssl, mbstring, zip
+          coverage: none
+
+      - name: Configure test encryption key
+        run: |
+          set -euo pipefail
+          echo "APP_ENCRYPTION_KEY=$(php -r 'echo bin2hex(random_bytes(32));')" >> "$GITHUB_ENV"
+
+      - name: Migration dry-run (fresh + idempotence check)
+        run: |
+          set -euo pipefail
+          php scripts/migrate.php --env=test
+          php scripts/migrate.php --env=test
+          php scripts/seed.php --env=test
+
+      - name: Run automated test suite
+        run: |
+          set -euo pipefail
+          php tests/run.php

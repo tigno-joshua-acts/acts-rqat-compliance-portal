@@ -1,4 +1,5 @@
 // V4 CSP-safe Client Behavior (Modals, 2-Step Review, Presence, Filters, API Forms)
+const apiErr = (d, fb) => (d && d.error && typeof d.error === 'object' ? d.error.message : d?.error) || fb;
 document.querySelectorAll('[data-width]').forEach((el) => {
   el.style.width = el.getAttribute('data-width') || '0%';
 });
@@ -501,7 +502,7 @@ document.addEventListener('click', (event) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ _csrf: csrf, deliverable_id: row.deliverable_id, row_version: row.row_version }),
     }).then((r) => r.json()).then((d) => {
-      if (!d.ok) alert(d.error || 'Restore failed.');
+      if (!d.ok) alert(apiErr(d, 'Restore failed.'));
       else window.location.reload();
     });
     return;
@@ -531,7 +532,7 @@ document.addEventListener('click', (event) => {
       }),
     }).then((r) => r.json()).then((d) => {
       if (d.ok) window.location.reload();
-      else alert(d.error || 'Unable to process reassignment.');
+      else alert(apiErr(d, 'Unable to process reassignment.'));
     }).catch(() => {});
     return;
   }
@@ -550,7 +551,7 @@ document.addEventListener('click', (event) => {
     }).then((r) => r.json()).then((d) => {
       binderBtn.disabled = false;
       if (!d.ok) {
-        alert(d.error || 'Failed to update binder status.');
+        alert(apiErr(d, 'Failed to update binder status.'));
         return;
       }
       const inB = Boolean(d.in_binder);
@@ -588,7 +589,7 @@ document.addEventListener('click', (event) => {
       }),
     }).then((r) => r.json()).then((d) => {
       if (d.ok) window.location.reload();
-      else alert(d.error || 'Unable to reopen finding.');
+      else alert(apiErr(d, 'Unable to reopen finding.'));
     }).catch(() => {});
     return;
   }
@@ -603,7 +604,7 @@ document.addEventListener('click', (event) => {
       body: JSON.stringify({ _csrf: csrf, comment_id: Number(cid), action: action || 'archive' }),
     }).then((r) => r.json()).then((d) => {
       if (d.ok) window.location.reload();
-      else alert(d.error || 'Unable to update finding.');
+      else alert(apiErr(d, 'Unable to update finding.'));
     }).catch(() => {});
     return;
   }
@@ -618,7 +619,7 @@ document.addEventListener('click', (event) => {
       body: JSON.stringify({ _csrf: csrf, comment_id: Number(delFnBtn.getAttribute('data-delete-finding')) }),
     }).then((r) => r.json()).then((d) => {
       if (d.ok) window.location.reload();
-      else alert(d.error || 'Unable to delete finding.');
+      else alert(apiErr(d, 'Unable to delete finding.'));
     }).catch(() => {});
     return;
   }
@@ -808,7 +809,7 @@ document.getElementById('upd-commit-btn')?.addEventListener('click', async () =>
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    errEl.textContent = data.error || 'Transition failed.';
+    errEl.textContent = apiErr(data, 'Transition failed.');
     errEl.hidden = false;
     return;
   }
@@ -860,15 +861,28 @@ document.addEventListener('submit', async (e) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
     const data = await res.json();
     if (!res.ok || !data.ok) {
       restoreBtn();
+      let msg = apiErr(data, 'Action failed.');
+      if (res.status === 409) {
+        msg = apiErr(data, 'This record was updated by someone else.') + ' Reload the page to get the latest version.';
+      } else if (res.status === 423) {
+        msg = apiErr(data, 'This compliance cycle is read-only.') + ' Switch to an Active cycle to make changes.';
+      } else if (res.status === 429) {
+        const retry = res.headers.get('Retry-After') || '60';
+        msg = apiErr(data, 'Too many requests.') + ` Please wait ${retry}s before retrying.`;
+      }
       const errEl = form.querySelector('[data-wiz-err]');
       if (errEl) {
-        errEl.textContent = data.error || 'Action failed.';
+        errEl.textContent = msg;
         errEl.hidden = false;
       } else {
-        alert(data.error || 'Action failed.');
+        alert(msg);
       }
       return;
     }
@@ -897,14 +911,6 @@ document.addEventListener('submit', async (e) => {
 
     const isFolio = paper === 'folio';
     const isPort = orient === 'portrait';
-    const pageSize = isPort ? (isFolio ? '8.5in 13in' : '8.5in 11in') : (isFolio ? '13in 8.5in' : '11in 8.5in');
-    let styleEl = document.getElementById('dynamic-print-page-style');
-    if (!styleEl) {
-      styleEl = document.createElement('style');
-      styleEl.id = 'dynamic-print-page-style';
-      document.head.appendChild(styleEl);
-    }
-    styleEl.textContent = `@page { size: ${pageSize}; margin: 10mm; }`;
     if (badge) {
       badge.textContent = `${isFolio ? 'Folio (8.5" x 13")' : 'Short (8.5" x 11")'} \u2022 ${isPort ? 'Portrait' : 'Landscape'}`;
     }
@@ -998,16 +1004,276 @@ document.addEventListener('input', (e) => {
       data.viewers.forEach((v, idx) => {
         const pill = document.createElement('span');
         pill.className = 'viewer-pill';
+        pill.title = v.full_name || '';
         const av = document.createElement('span');
         av.className = 'viewer-avatar av-' + ((idx % 4) + 1);
         av.setAttribute('aria-hidden', 'true');
         av.textContent = v.initials || '?';
         pill.appendChild(av);
-        pill.appendChild(document.createTextNode(v.full_name.split(',')[0]));
         bar.appendChild(pill);
       });
     } catch (_) {}
   }
   ping();
   setInterval(ping, 15000);
+})();
+
+// V5 Compliance Cycle Switcher & Lifecycle Management
+(function initComplianceCycles() {
+  async function selectCycle(cycleId, csrf, statusEl) {
+    try {
+      const res = await fetch('/api/cycles/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycle_id: Number(cycleId), _csrf: csrf }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        alert(apiErr(data, 'Unable to switch compliance cycle.'));
+        return;
+      }
+      if (statusEl && data.cycle) {
+        statusEl.textContent = 'Switched to ' + (data.cycle.cycle_title || 'selected cycle');
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('cycle_id');
+      window.location.href = url.toString();
+    } catch (_) {
+      alert('Network error while switching compliance cycle.');
+    }
+  }
+
+  const cycleSel = document.querySelector('[data-cycle-select]');
+  if (cycleSel) {
+    cycleSel.addEventListener('change', () => {
+      const csrf = cycleSel.getAttribute('data-csrf') || '';
+      const statusEl = document.getElementById('cycle-switch-status');
+      selectCycle(cycleSel.value, csrf, statusEl);
+    });
+  }
+
+  document.addEventListener('click', async (event) => {
+    const switchBtn = event.target.closest('[data-switch-active-cycle]');
+    if (switchBtn) {
+      const cid = switchBtn.getAttribute('data-switch-active-cycle') || '';
+      const csrf = switchBtn.getAttribute('data-csrf') || '';
+      await selectCycle(cid, csrf, document.getElementById('cycle-switch-status'));
+      return;
+    }
+
+    const showCycleErr = (msg) => {
+      const modal = document.getElementById('modal-v5-cycles');
+      const modalOpen = modal && !modal.hidden;
+      const box = modalOpen ? document.getElementById('cycle-modal-alert') : document.getElementById('cycles-page-alert');
+      if (box) {
+        box.textContent = msg;
+        box.hidden = false;
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        alert(msg);
+      }
+    };
+
+    const editCycleBtn = event.target.closest('[data-edit-cycle]');
+    if (editCycleBtn) {
+      const modal = document.getElementById('modal-edit-cycle');
+      if (modal) {
+        try {
+          const info = JSON.parse(editCycleBtn.getAttribute('data-edit-cycle') || '{}');
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+          setVal('ec-id', info.cycle_id);
+          setVal('ec-title', info.cycle_title);
+          setVal('ec-ref', info.ched_ref_no);
+          setVal('ec-gate', info.internal_gate_date);
+          setVal('ec-hard', info.ched_hard_stop_date);
+          const scopeCsv = (info.program_scope_csv || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+          setVal('ec-scope', scopeCsv.join(','));
+          modal.querySelectorAll('[data-scope-check="ec-scope"]').forEach((cb) => {
+            cb.checked = scopeCsv.includes(cb.value.toUpperCase());
+          });
+          openModal(modal, editCycleBtn);
+        } catch (_) {}
+      }
+      return;
+    }
+
+    const openBtn = event.target.closest('#btn-open-cycle-modal');
+    if (openBtn) {
+      const modal = document.getElementById('modal-v5-cycles');
+      const box = document.getElementById('cycle-modal-alert');
+      if (box) box.hidden = true;
+      if (modal) openModal(modal, openBtn);
+      return;
+    }
+
+    const defBtn = event.target.closest('[data-cycle-default]');
+    if (defBtn) {
+      const cid = Number(defBtn.getAttribute('data-cycle-default') || 0);
+      const csrf = defBtn.getAttribute('data-csrf') || '';
+      const res = await fetch('/api/cycles/default', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycle_id: cid, _csrf: csrf }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showCycleErr(apiErr(data, 'Unable to set default cycle.'));
+        return;
+      }
+      window.location.reload();
+      return;
+    }
+
+    const statBtn = event.target.closest('[data-cycle-status-btn]');
+    if (statBtn) {
+      const [cidStr, nextStatus] = (statBtn.getAttribute('data-cycle-status-btn') || '').split(':');
+      const count = Number(statBtn.getAttribute('data-cycle-count') || 0);
+      const isHost = statBtn.getAttribute('data-is-part1-host') === '1';
+      const csrf = statBtn.getAttribute('data-csrf') || '';
+      if (nextStatus === 'LOCKED' || nextStatus === 'ARCHIVED') {
+        const hostHint = isHost ? ' Note: if active child cycles inherit Part I from this host, transfer Part I ownership first.' : '';
+        const ok = window.confirm(
+          `Confirm ${nextStatus}: This cycle has ${count} deliverable(s). All edits, status updates, and binder toggles will become read-only.${hostHint} Continue?`
+        );
+        if (!ok) return;
+      }
+      const res = await fetch('/api/cycles/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycle_id: Number(cidStr), cycle_status: nextStatus, _csrf: csrf }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showCycleErr(apiErr(data, 'Unable to update cycle status.'));
+        return;
+      }
+      window.location.reload();
+    }
+  });
+
+  // Sync Primary Program Code & Multi-Select Program Checkboxes -> Program Scope CSV
+  const syncScopeFromChecks = (scopeId) => {
+    const target = document.getElementById(scopeId);
+    if (!target) return;
+    const vals = Array.from(document.querySelectorAll(`[data-scope-check="${scopeId}"]:checked`)).map((cb) => cb.value);
+    target.value = vals.join(',');
+    target.dispatchEvent(new Event('input'));
+  };
+
+  document.querySelectorAll('[data-scope-check]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const scopeId = cb.getAttribute('data-scope-check') || '';
+      const group = document.querySelector(`[data-scope-group="${scopeId}"]`);
+      if (group) group.dataset.customized = '1';
+      const checked = document.querySelectorAll(`[data-scope-check="${scopeId}"]:checked`);
+      if (checked.length === 0) {
+        cb.checked = true;
+      }
+      syncScopeFromChecks(scopeId);
+    });
+  });
+
+  document.querySelectorAll('[data-sync-scope]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const scopeId = sel.getAttribute('data-sync-scope') || '';
+      const group = document.querySelector(`[data-scope-group="${scopeId}"]`);
+      const val = sel.value === 'INST_BATCH' ? 'BSCS' : sel.value;
+      if (group && group.dataset.customized !== '1') {
+        document.querySelectorAll(`[data-scope-check="${scopeId}"]`).forEach((cb) => {
+          cb.checked = cb.value === val || (sel.value === 'INST_BATCH' && ['BSCS', 'BSEMC', 'BSIS'].includes(cb.value));
+        });
+      } else {
+        const box = document.querySelector(`[data-scope-check="${scopeId}"][value="${val}"]`);
+        if (box) box.checked = true;
+      }
+      syncScopeFromChecks(scopeId);
+    });
+  });
+
+  document.querySelectorAll('[data-preview-target]').forEach((srcSel) => {
+    const prevId = srcSel.getAttribute('data-preview-target') || '';
+    const prefix = prevId.replace(/-preview$/, '');
+    const prevBox = document.getElementById(prevId);
+    const scopeEl = document.getElementById(prefix + '-scope');
+    const inheritEl = document.getElementById(prefix + '-inherit');
+    const refreshPreview = async () => {
+      if (!prevBox) return;
+      const srcId = Number(srcSel.value || 0);
+      if (srcId <= 0) {
+        prevBox.textContent = 'Select a source cycle to preview how many deliverables will be cloned (reset to Not Started with Prior Cycle Ref PDF).';
+        return;
+      }
+      const qs = new URLSearchParams({
+        source_cycle_id: String(srcId),
+        program_scope_csv: scopeEl ? scopeEl.value : 'BSCS',
+        inherit_part1: inheritEl && inheritEl.checked ? '1' : '0',
+      });
+      try {
+        const res = await fetch('/api/cycles/preview?' + qs.toString());
+        const data = await res.json();
+        if (res.ok && data.ok && data.preview) {
+          const p = data.preview;
+          prevBox.textContent = `Preview: ${p.total_to_clone} deliverables will be carried forward (${p.part1_count} Part I, ${p.part2_count} Part II), reset to Not Started with Prior Cycle Ref PDF.`;
+        }
+      } catch {
+        prevBox.textContent = 'Unable to load carry-forward preview.';
+      }
+    };
+    srcSel.addEventListener('change', refreshPreview);
+    if (scopeEl) scopeEl.addEventListener('input', refreshPreview);
+    if (inheritEl) inheritEl.addEventListener('change', refreshPreview);
+  });
+
+  // V5 Popovers (Quick Cycle Switcher, User Menu, ? Help, and ... Row Overflow Menus)
+  const closeAllPopovers = () => {
+    document.querySelectorAll('.popover-menu').forEach((m) => { m.hidden = true; });
+    document.querySelectorAll('[data-popover-btn][aria-expanded="true"]').forEach((b) => {
+      b.setAttribute('aria-expanded', 'false');
+    });
+  };
+  document.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-popover-btn]');
+    if (btn) {
+      event.stopPropagation();
+      const targetId = btn.getAttribute('data-popover-btn') || '';
+      const menu = document.getElementById(targetId);
+      if (!menu) return;
+      const wasOpen = !menu.hidden;
+      closeAllPopovers();
+      if (!wasOpen) {
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+    if (!event.target.closest('.popover-menu')) {
+      closeAllPopovers();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAllPopovers();
+  });
+
+  // V5 2-Step Cycle Create Tabs
+  document.addEventListener('click', (event) => {
+    const tabBtn = event.target.closest('[data-cycle-step-go]');
+    if (!tabBtn) return;
+    const form = tabBtn.closest('form');
+    if (!form) return;
+    const step = tabBtn.getAttribute('data-cycle-step-go') || '1';
+    form.querySelectorAll('[data-cycle-step-panel]').forEach((p) => {
+      p.hidden = p.getAttribute('data-cycle-step-panel') !== step;
+    });
+    form.querySelectorAll('[data-cycle-step-go]').forEach((t) => {
+      if (t.classList.contains('cycle-step-tab')) {
+        t.classList.toggle('is-active', t.getAttribute('data-cycle-step-go') === step);
+      }
+    });
+  });
+  document.addEventListener('change', (event) => {
+    const navSel = event.target.closest('[data-nav-select]');
+    if (navSel && navSel.value) {
+      window.location.href = navSel.value;
+    }
+  });
 })();
