@@ -88,6 +88,10 @@ return [
         $pdo->prepare('DELETE FROM auth_totp_secrets WHERE officer_id = ?')->execute([$picId]);
 
         $tok = $auth->issueToken($picId, 'pearl.optional.totp@gmail.com', 'ACTIVATE', $adminId, 3600, '127.0.0.1');
+        $authCtrl = new \App\Http\AuthController($pdo, $auth, new SessionManager($pdo), $totp, $crypto);
+        $actPage = $authCtrl->showActivate($tok);
+        TestAssert::assertTrue(!str_contains($actPage['html'], 'totp-secret'), 'Optional activation page must not render TOTP QR/secret');
+        TestAssert::assertTrue(!str_contains($actPage['html'], 'name="totp_code"'), 'Optional activation page must not render TOTP input');
         $act = $auth->completeActivation($tok, 'OptionalTotpPass!2027', '', '127.0.0.1');
         TestAssert::assertSame([], $act['recovery_codes'], 'Optional password-only activation should not mint recovery codes');
 

@@ -188,31 +188,32 @@ final class AuthController
                 'html' => LayoutView::render('Activation Error', '<div class="auth-single"><div class="auth-card"><div class="alert alert-err">' . LayoutView::e($e->getMessage()) . '</div><a class="btn-acts btn-acts-outline" href="/login">Back to Sign In</a></div></div>'),
             ];
         }
-        $totpRequired = $this->auth->isTotpRequiredForOfficer((int) $enroll['officer_id']);
-        $totpBadge = $totpRequired ? 'Account Activation &amp; Required 2FA' : 'Account Activation (2FA Optional)';
-        $totpLabel = $totpRequired
-            ? '2. Enter 6-Digit Code from Authenticator App'
-            : '2. Optional: Enter 6-Digit Authenticator Code (or leave blank to skip 2FA)';
-        $totpReqAttr = $totpRequired ? ' required' : '';
+        $totpRequired = (bool) ($enroll['totp_required'] ?? false);
         $errHtml = $error !== '' ? '<div class="alert alert-err">' . LayoutView::e($error) . '</div>' : '';
-        $html = '<div class="auth-single"><div class="auth-card is-totp">'
+        $totpSectionHtml = '';
+        $totpInputHtml = '';
+        if ($totpRequired) {
+            $totpSectionHtml = '<p class="muted-sm">1. Scan this QR code in your authenticator app (or copy the Base32 secret manually):</p>'
+                . '<div class="qr-wrap">' . $enroll['svg_qr'] . '</div>'
+                . '<div class="code-box" id="totp-secret">' . LayoutView::e($enroll['base32_secret']) . '</div>'
+                . '<div class="auth-meta-row"><button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-copy-target="totp-secret">Copy Secret</button></div>';
+            $totpInputHtml = '<div class="auth-field"><label for="totp_code">2. Enter 6-Digit Code from Authenticator App</label>'
+                . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" required></div>';
+        }
+        $html = '<div class="auth-single"><div class="auth-card' . ($totpRequired ? ' is-totp' : '') . '">'
             . '<div class="auth-brand-head">'
             . '<img src="/assets/acts-seal.png" alt="ACTS Colleges Official Seal" class="auth-seal">'
-            . '<span class="badge-acts badge-info">' . $totpBadge . '</span>'
+            . '<span class="badge-acts badge-info">' . ($totpRequired ? 'Account Activation &amp; 2FA' : 'Account Activation') . '</span>'
             . '</div>'
             . '<h1 class="auth-title">' . ($totpRequired ? 'Activate Account &amp; Enroll TOTP' : 'Activate Your Account') . '</h1>'
             . '<p class="auth-sub">Officer: <strong>' . LayoutView::e($enroll['full_name']) . '</strong> &bull; Login ID: <code>' . LayoutView::e($enroll['login_id']) . '</code></p>'
             . $errHtml
-            . '<p class="muted-sm">' . ($totpRequired ? '1. Scan this QR code in your authenticator app (or copy the Base32 secret manually):' : '1. Optional 2FA: scan this QR code in your authenticator app if you want to enable 2FA now:') . '</p>'
-            . '<div class="qr-wrap">' . $enroll['svg_qr'] . '</div>'
-            . '<div class="code-box" id="totp-secret">' . LayoutView::e($enroll['base32_secret']) . '</div>'
-            . '<div class="auth-meta-row"><button type="button" class="btn-acts btn-acts-outline btn-acts-sm" data-copy-target="totp-secret">Copy Secret</button></div>'
+            . $totpSectionHtml
             . '<form method="post" action="/activate" class="auth-form">'
             . '<input type="hidden" name="token" value="' . LayoutView::e($token) . '">'
             . '<div class="auth-field"><label for="password">New Password (minimum 12 characters)</label>'
             . '<input id="password" name="password" type="password" class="form-control" minlength="12" required></div>'
-            . '<div class="auth-field"><label for="totp_code">' . $totpLabel . '</label>'
-            . '<input id="totp_code" name="totp_code" type="text" class="form-control" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000"' . $totpReqAttr . '></div>'
+            . $totpInputHtml
             . '<button class="btn-acts btn-acts-primary auth-submit-btn" type="submit">Complete Activation</button>'
             . '</form></div></div>';
         return ['status' => 200, 'html' => LayoutView::render('Activate Account', $html)];

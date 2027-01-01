@@ -82,10 +82,25 @@ final class AuthService
     /**
      * @return array{officer_id: int, login_id: string, full_name: string, base32_secret: string, otpauth_uri: string, svg_qr: string}
      */
+    /**
+     * @return array{officer_id: int, login_id: string, full_name: string, totp_required: bool, base32_secret: string, otpauth_uri: string, svg_qr: string}
+     */
     public function beginActivationEnrollment(string $plainToken): array
     {
         $tok = $this->inspectToken($plainToken, 'ACTIVATE');
         $oid = $tok['officer_id'];
+        $totpRequired = $this->isTotpRequiredForOfficer($oid);
+        if (!$totpRequired) {
+            return [
+                'officer_id' => $oid,
+                'login_id' => $tok['login_id'],
+                'full_name' => $tok['full_name'],
+                'totp_required' => false,
+                'base32_secret' => '',
+                'otpauth_uri' => '',
+                'svg_qr' => '',
+            ];
+        }
 
         $stmt = $this->pdo->prepare('SELECT encrypted_secret, iv_b64, tag_b64, is_verified FROM auth_totp_secrets WHERE officer_id = ?');
         $stmt->execute([$oid]);
@@ -103,6 +118,7 @@ final class AuthService
             'officer_id' => $oid,
             'login_id' => $tok['login_id'],
             'full_name' => $tok['full_name'],
+            'totp_required' => true,
             'base32_secret' => $secret,
             'otpauth_uri' => $uri,
             'svg_qr' => QrSvgRenderer::render($uri),
