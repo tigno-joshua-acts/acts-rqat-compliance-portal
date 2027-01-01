@@ -41,6 +41,9 @@ final class LayoutView
                 . $navLink('/tracker', 'Per-Person Tracker')
                 . $navLink('/evaluation-tool', 'Evaluation Tool')
                 . ($isSteering ? $navLink('/roster', 'Officer Roster') : '')
+                . '<div class="sidebar-group sidebar-group-spaced">Print &amp; Toolkits</div>'
+                . $navLink('/binder-kit/print', 'Physical Binder Kit')
+                . $navLink('/instrument/print', 'Print Instrument')
                 . '</aside>';
             $userBar = '<div class="topbar-right">'
                 . '<div id="active-viewers-bar" class="active-viewers" data-presence-csrf="' . $csrf . '" aria-label="Active Viewers" aria-live="polite"></div>'
@@ -90,11 +93,15 @@ final class LayoutView
 
     public static function v4GuideBanner(string $why, string $what, string $how): string
     {
-        return '<section class="ux-guide-banner" aria-label="Quick Guide">'
+        return '<details class="ux-guide-banner" aria-label="Quick Guide">'
+            . '<summary class="ux-guide-summary"><span class="ux-guide-summary-title">Quick Guide</span>'
+            . '<span class="ux-guide-summary-hint">' . self::e($why) . '</span>'
+            . '<span class="ux-guide-toggle-lbl">How it works &blacktriangledown;</span></summary>'
+            . '<div class="ux-guide-grid">'
             . '<div class="ux-guide-col"><span class="ux-guide-lbl">Why you&#39;re here</span><span class="ux-guide-txt">' . self::e($why) . '</span></div>'
             . '<div class="ux-guide-col"><span class="ux-guide-lbl">What you can do</span><span class="ux-guide-txt">' . self::e($what) . '</span></div>'
             . '<div class="ux-guide-col"><span class="ux-guide-lbl">How it works (1-2-3)</span><span class="ux-guide-txt">' . self::e($how) . '</span></div>'
-            . '</section>';
+            . '</div></details>';
     }
 
     public static function screenGuide(string $heading, string $whatItDoes, string $nextLabel = '', string $nextUrl = ''): string

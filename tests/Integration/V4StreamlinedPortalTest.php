@@ -134,6 +134,7 @@ return [
 
         $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.css');
         TestAssert::assertContains('.insight-item[hidden]', $css, 'CSS must hide [hidden] .insight-item elements despite display:flex');
+        TestAssert::assertContains('.dash-mode-panel { display: flex; flex-direction: column; gap:', $css, 'Dashboard mode panels must use flex column gap for card spacing');
 
         $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/app.js');
         TestAssert::assertContains('function resetModalForms(', $js, 'JS must define resetModalForms to reinitialize modal forms on close/cancel');

@@ -40,7 +40,16 @@ final class RosterAdminController
         $cntDeactivated = 0;
         foreach ($officers as $off) {
             $oid = (int) $off['officer_id'];
-            $rolesStr = implode(', ', $off['roles']);
+            $uniqueRoles = array_values(array_unique(array_filter(array_map('strval', $off['roles']))));
+            $rolesStr = implode(', ', $uniqueRoles);
+            $rolePillsHtml = '<div class="roster-role-pills">';
+            foreach ($uniqueRoles as $rName) {
+                $rCls = str_contains($rName, 'CHAIR') || str_contains($rName, 'PRESIDENT') || str_contains($rName, 'ADMIN')
+                    ? 'badge-info'
+                    : (str_contains($rName, 'VP') || str_contains($rName, 'DEAN') ? 'badge-warn' : 'badge-neutral');
+                $rolePillsHtml .= '<span class="badge-acts ' . $rCls . '">' . LayoutView::e($rName) . '</span>';
+            }
+            $rolePillsHtml .= '</div>';
             $conflictsStr = $off['dual_hat_conflict_keys'] !== [] ? implode(', ', $off['dual_hat_conflict_keys']) : 'None';
             $statusTxt = $off['is_active'] ? ($off['credential_enabled'] ? 'Active' : 'Pending') : 'Deactivated';
             if (!$off['is_active']) {
@@ -92,7 +101,7 @@ final class RosterAdminController
             $rowsHtml .= '<tr data-roster-row="1" data-role="' . LayoutView::e(strtolower($rolesStr)) . '" data-status="' . LayoutView::e(strtolower($statusTxt)) . '">'
                 . '<td>' . LayoutView::personChip((string) $off['full_name'], (string) $off['institutional_title']) . $loginSub . '</td>'
                 . '<td><span class="badge-acts badge-info">' . LayoutView::e((string) ($off['institute_code'] ?? 'Institutional')) . '</span></td>'
-                . '<td>' . LayoutView::e($rolesStr) . '</td>'
+                . '<td>' . $rolePillsHtml . '</td>'
                 . '<td><span class="mono-code">' . LayoutView::e($conflictsStr) . '</span></td>'
                 . '<td>' . $statusBadge . '</td>'
                 . '<td>' . $actionsHtml . '</td></tr>';

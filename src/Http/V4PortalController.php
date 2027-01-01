@@ -433,6 +433,7 @@ final class V4PortalController
 
         // Unified Stitch V4 .sheet-table with Part -> Area -> Criteria -> Requirements collapsible group rows
         $tbodyHtml = '';
+        $partJumps = [];
         foreach ($data['parts'] as $pKey => $part) {
             if ($part['areas'] === []) {
                 continue;
@@ -442,7 +443,8 @@ final class V4PortalController
             foreach ($part['areas'] as $a) {
                 $partCount += count($a['items']);
             }
-            $tbodyHtml .= '<tr class="group-part-row" data-group-part="' . $partSlug . '"><td colspan="6"><div class="group-row-flex">'
+            $partJumps[] = '<a class="part-jump-pill" href="#trk-part-' . $partSlug . '">' . LayoutView::e((string) $part['label']) . ' <span class="nav-pill">' . $partCount . '</span></a>';
+            $tbodyHtml .= '<tr id="trk-part-' . $partSlug . '" class="group-part-row" data-group-part="' . $partSlug . '"><td colspan="6"><div class="group-row-flex">'
                 . '<button type="button" class="group-toggle-btn" data-toggle-part="' . $partSlug . '" aria-expanded="true">&#9662; ' . LayoutView::e((string) $part['label']) . '</button>'
                 . '<span class="badge-acts badge-info">' . $partCount . ' Assigned Items</span>'
                 . '</div></td></tr>';
@@ -474,8 +476,11 @@ final class V4PortalController
                 }
             }
         }
+        $jumpBar = count($partJumps) > 1
+            ? '<nav class="part-jump-bar" aria-label="Jump to CHED Part"><span class="part-jump-lbl">Jump to:</span>' . implode('', $partJumps) . '</nav>'
+            : '';
         $treeHtml = $tbodyHtml !== ''
-            ? '<section class="panel-card" aria-label="Per-Person Deliverable Sheet"><div class="table-responsive-wrap">'
+            ? $jumpBar . '<section class="panel-card" aria-label="Per-Person Deliverable Sheet"><div class="table-responsive-wrap">'
             . '<table class="sheet-table" id="tracker-sheet"><thead><tr><th scope="col">ID &amp; Type</th><th scope="col">Deliverable &amp; Criterion</th><th scope="col">Status</th><th scope="col">Lead PIC</th><th scope="col">Files / Proof</th><th scope="col">Actions</th></tr></thead>'
             . '<tbody>' . $tbodyHtml . '</tbody></table></div></section>'
             : '<div class="panel-card"><div class="panel-body muted-sm">No matching requirements or tasks found.</div></div>';
@@ -520,7 +525,6 @@ final class V4PortalController
         $body = $pageHeader
             . $guide
             . $prioCard
-            . $kpiStrip
             . $filterBar
             . $treeHtml
             . $modals;
@@ -618,7 +622,7 @@ final class V4PortalController
                 if ($isSteering) {
                     $secPayload = LayoutView::e(json_encode([
                         'section_id' => $sid,
-                        'part_type' => $pt,
+                        'part_type' => (string) ($row['part_type'] ?? $pKey),
                         'section_code' => (string) $row['section_code'],
                         'title' => (string) $row['title'],
                     ], JSON_THROW_ON_ERROR));
