@@ -626,6 +626,20 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const dashTab = event.target.closest('[data-dash-mode-tab]');
+  if (dashTab) {
+    const mode = dashTab.getAttribute('data-dash-mode-tab') || 'execution';
+    document.querySelectorAll('[data-dash-mode-tab]').forEach((t) => {
+      const active = t === dashTab;
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-dash-mode-panel]').forEach((p) => {
+      p.hidden = p.getAttribute('data-dash-mode-panel') !== mode;
+    });
+    return;
+  }
+
   const pill = event.target.closest('.filter-pill');
   if (pill) {
     const grp = pill.closest('[data-filter-group]');
@@ -652,19 +666,32 @@ document.addEventListener('click', (event) => {
         el.hidden = val !== 'all' && el.getAttribute('data-comment-kind') !== val;
       });
     } else if (mode === 'dash-insights') {
-      const moreToggle = document.querySelector('[data-toggle-insights-more]');
-      const expanded = moreToggle?.getAttribute('data-expanded') === '1';
-      document.querySelectorAll('#dash-insights-feed [data-insight-kind]').forEach((el) => {
-        if (val === 'all') {
-          el.hidden = !expanded && el.getAttribute('data-insight-extra') === '1';
-        } else {
-          el.hidden = el.getAttribute('data-insight-kind') !== val;
-        }
-      });
-      if (moreToggle) moreToggle.hidden = val !== 'all';
+      applyDashInsightsFilters();
     }
   }
 });
+
+function applyDashInsightsFilters() {
+  const activePill = document.querySelector('[data-filter-group="dash-insights"] .filter-pill.is-active');
+  const val = activePill ? (activePill.getAttribute('data-filter-val') || 'all') : 'all';
+  const authorId = document.querySelector('[data-insight-author-filter]')?.value || '0';
+  const moreToggle = document.querySelector('[data-toggle-insights-more]');
+  const expanded = moreToggle?.getAttribute('data-expanded') === '1';
+  document.querySelectorAll('#dash-insights-feed [data-insight-kind]').forEach((el) => {
+    const kindOk = val === 'all' || el.getAttribute('data-insight-kind') === val;
+    const authorOk = authorId === '0' || el.getAttribute('data-insight-author-id') === authorId;
+    if (!kindOk || !authorOk) {
+      el.hidden = true;
+    } else if (val === 'all' && authorId === '0') {
+      el.hidden = !expanded && el.getAttribute('data-insight-extra') === '1';
+    } else {
+      el.hidden = false;
+    }
+  });
+  if (moreToggle) moreToggle.hidden = val !== 'all' || authorId !== '0';
+}
+
+document.querySelector('[data-insight-author-filter]')?.addEventListener('change', applyDashInsightsFilters);
 
 document.getElementById('str-primary-sec')?.addEventListener('change', (ev) => {
   const sel = ev.target;
