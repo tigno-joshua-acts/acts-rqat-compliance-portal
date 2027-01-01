@@ -2383,8 +2383,10 @@ select.form-select[multiple] {
 .binder-tab-badge { background: #0b2e59; color: #fff; font-weight: 800; font-size: 11px; padding: 0.3rem 0.65rem; border-radius: 4px; white-space: nowrap; }
 .binder-sec-meta-bar { display: flex; justify-content: space-between; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 0.45rem 0.7rem; border-radius: 4px; font-size: 10.5px; }
 .binder-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.binder-table thead th { background: #0b2e59 !important; color: #ffffff !important; border-color: #0b2e59; font-weight: 700; padding: 0.36rem 0.38rem; }
-.binder-table td { vertical-align: top; padding: 0.34rem 0.38rem; word-wrap: break-word; overflow-wrap: anywhere; }
+.binder-table thead th { background: #0b2e59 !important; color: #ffffff !important; border-color: #0b2e59; font-weight: 700; padding: 0.36rem 0.38rem; overflow-wrap: normal !important; word-break: normal !important; }
+.binder-table td { vertical-align: top; padding: 0.34rem 0.38rem; overflow-wrap: break-word !important; word-break: normal !important; }
+.binder-table .mono-code { display: inline-block; max-width: 100%; font-size: 8.2px; line-height: 1.25; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+.binder-table .ched-drive-link { overflow-wrap: anywhere; }
 .binder-table td.binder-center, .binder-table th.binder-center { text-align: center !important; vertical-align: middle; }
 .binder-table tbody tr:nth-child(even) { background: #f8fafc; }
 .binder-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
