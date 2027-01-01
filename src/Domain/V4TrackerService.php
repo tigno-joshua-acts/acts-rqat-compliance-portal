@@ -564,6 +564,21 @@ final class V4TrackerService
             $programScope = 'BSCS';
         }
 
+        $sectionId = (int) ($payload['section_id'] ?? 0);
+        $evalArea = trim((string) ($payload['eval_area'] ?? ''));
+        if ($evalArea === '' && $sectionId > 0) {
+            $secStmt = $this->pdo->prepare('SELECT part_type, section_code, title FROM instrument_sections WHERE section_id = ? LIMIT 1');
+            $secStmt->execute([$sectionId]);
+            $secRow = $secStmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($secRow)) {
+                $partLbl = ((string) $secRow['part_type'] === 'PART_I') ? 'Part I' : 'Part II';
+                $evalArea = $partLbl . ' — ' . V4EvaluationService::officialAreaLabel((string) $secRow['section_code']) . ' (' . (string) $secRow['section_code'] . ')';
+            }
+        }
+        if ($evalArea === '') {
+            $evalArea = 'General Requirements';
+        }
+
         $ins = $this->pdo->prepare(
             "INSERT INTO v3_deliverables
                 (deliverable_key, ltr_code, item_code, eval_area, finding_summary, required_artifact, doc_code, eval_citation,
@@ -573,7 +588,7 @@ final class V4TrackerService
         $ins->execute([
             $delivKey,
             substr($code, 0, 16),
-            substr((string) ($payload['eval_area'] ?? 'General Requirements'), 0, 255),
+            substr($evalArea, 0, 255),
             $title,
             $title,
             substr($code, 0, 64),
@@ -584,7 +599,6 @@ final class V4TrackerService
         ]);
         $newId = (int) $this->pdo->lastInsertId();
 
-        $sectionId = (int) ($payload['section_id'] ?? 0);
         if ($sectionId > 0) {
             $progs = $programScope === 'INSTITUTIONAL' ? ['BSCS', 'BSEMC', 'BSIS'] : [$programScope];
             $mapIns = $this->pdo->prepare('INSERT IGNORE INTO v4_deliverable_criteria_map (deliverable_id, program_code, section_id) VALUES (?, ?, ?)');
