@@ -80,6 +80,8 @@ return [
         TestAssert::assertContains('binder-inbinder-col', $printHtml, 'Must tag In Binder cells with binder-inbinder-col for toggling');
         TestAssert::assertContains('binder-req-title', $printHtml, 'Must render requirement title with prominent binder-req-title class');
         TestAssert::assertContains('Official Record QR Code', $printHtml, 'Must render inline SVG QR code for official record link');
+        TestAssert::assertFalse(str_contains($printHtml, 'style="width:24px"'), 'Binder tables must use data-driven percentage widths rather than hardcoded px widths');
+        TestAssert::assertTrue((bool) preg_match('/<th[^>]*style="width:\d+(\.\d+)?%"/', $printHtml), 'Binder tables must apply computed percentage column widths');
 
         $missingHtml = $ctrl->renderBinderToolkit($session, ['program' => 'BSCS', 'part' => 'PART_I', 'binder_filter' => 'missing']);
         TestAssert::assertFalse(str_contains($missingHtml, 'Binder Kit Multi-Program Exhibit'), 'Missing filter must exclude items already in BSCS binder');
