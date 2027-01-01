@@ -256,7 +256,7 @@ return [
 
         // Create temporary scoped PROGRAM_CHAIR officer for IICT
         $iictId = (int) $pdo->query("SELECT institute_id FROM institutes WHERE code = 'IICT'")->fetchColumn();
-        $pdo->prepare("INSERT INTO officers (full_name, first_name, last_name, institute_id, dual_hat_conflict_keys, is_active) VALUES ('TEST SCOPED CHAIR', 'TEST', 'CHAIR', ?, '[]', 1)")->execute([$iictId]);
+        $pdo->prepare("INSERT INTO officers (full_name, first_name, last_name, institutional_title, institute_id, dual_hat_conflict_keys, is_active) VALUES ('TEST SCOPED CHAIR', 'TEST', 'CHAIR', 'Program Chair', ?, '[]', 1)")->execute([$iictId]);
         $chairId = (int) $pdo->lastInsertId();
         $pdo->prepare("INSERT INTO officer_roles (officer_id, role_code, institute_scope) VALUES (?, 'PROGRAM_CHAIR', 'IICT')")->execute([$chairId]);
 

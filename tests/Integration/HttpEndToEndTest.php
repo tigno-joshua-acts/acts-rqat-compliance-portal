@@ -35,7 +35,7 @@ return [
         $devNull = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $env = array_merge($_ENV, getenv(), ['APP_ENV' => 'test']);
         $proc = proc_open(
-            ['D:\\xampp\\php\\php.exe', '-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . DIRECTORY_SEPARATOR . 'index.php'],
+            [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . DIRECTORY_SEPARATOR . 'index.php'],
             [0 => ['file', $devNull, 'r'], 1 => ['file', $devNull, 'w'], 2 => ['file', $devNull, 'w']],
             $pipes,
             dirname(__DIR__, 2),
